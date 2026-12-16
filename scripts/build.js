@@ -1,0 +1,23 @@
+'use strict';
+// בונה את קבצי הדפדפן והשרת המשותפים: מעתיק את מודולי המקור מ-src אל public (מבנה שטוח, בלי bundler ובלי תלויות).
+// מקור האמת הוא src/. אין לערוך את הקבצים המועתקים ב-public. בדיקה (tests/unit/build-sync.test.js) מוודאת שאין סטייה.
+const fs = require('fs'), path = require('path');
+const ROOT = path.join(__dirname, '..');
+const MAP = [
+  ['src/domain/team-draw/engine.js', 'public/engine.js'],
+  ['src/domain/ratings/ratings.js', 'public/ratings.js'],
+  ['src/domain/summary/summary.js', 'public/summary.js'],
+  ['src/application/core.js', 'public/core.js']
+];
+const HEADER = '/* קובץ שנוצר אוטומטית מ-%SRC% באמצעות scripts/build.js. אין לערוך כאן. */\n';
+function build(check) {
+  const drift = [];
+  MAP.forEach(([from, to]) => {
+    const src = fs.readFileSync(path.join(ROOT, from), 'utf8'), out = HEADER.replace('%SRC%', from) + src, dest = path.join(ROOT, to);
+    const cur = fs.existsSync(dest) ? fs.readFileSync(dest, 'utf8') : null;
+    if (cur !== out) { drift.push(to); if (!check) fs.writeFileSync(dest, out); }
+  });
+  return drift;
+}
+module.exports = { build, MAP };
+if (require.main === module) { const d = build(process.argv.includes('--check')); console.log(d.length ? (process.argv.includes('--check') ? 'סטייה: ' : 'עודכנו: ') + d.join(', ') : 'הכול מסונכרן'); process.exit(process.argv.includes('--check') && d.length ? 1 : 0); }

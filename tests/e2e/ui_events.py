@@ -1,0 +1,41 @@
+import json, re, subprocess
+def LOADDB(d): return json.loads(subprocess.run(['node','/home/claude/football-league/scripts/export-json.js',d],capture_output=True,text=True).stdout)
+from playwright.sync_api import sync_playwright
+log=open('/tmp/fl-ui2.log').read(); admin=re.search(r'k=(\w+)',log).group(1)
+base='http://localhost:3201/'; errs=[]; ok=[]
+def check(c,m): (ok if c else errs).append(m)
+with sync_playwright() as p:
+    b=p.chromium.launch(); ctx=b.new_context(viewport={'width':390,'height':844},locale='he-IL'); a=ctx.new_page()
+    a.on('pageerror',lambda e:errs.append('JS '+str(e)))
+    a.on('console',lambda m: errs.append('CON '+m.text) if m.type=='error' and 'fonts' not in m.text and 'ERR_' not in m.text and 'Failed to load' not in m.text else None)
+    dlg=[]; a.on('dialog',lambda d:(dlg.append(d.message),d.accept('2' if d.type=='prompt' else None)))
+    a.goto(base+'?k='+admin); a.wait_for_selector('nav.bottom')
+    a.click('nav.bottom button:nth-child(3)'); a.wait_for_timeout(300); a.click('.seg >> text=רישום'); a.wait_for_timeout(400)
+    ev=[e for e in LOADDB('/tmp/fl-ui2')['evenings'] if e['id']=='e-20261215'][0]; eid=ev['id']; tot0=sum(v['goals'] for v in ev['stats'].values())
+    btn=a.locator('[data-act=stat][data-f=goals][data-d="1"]').first
+    for _ in range(3): btn.click(); a.wait_for_timeout(350)
+    a.wait_for_timeout(600)
+    d=[e for e in LOADDB('/tmp/fl-ui2')['evenings'] if e['id']==eid][0]; pid=[x['pid'] for x in d['log'] if x['kind']=='stat'][0]
+    G0=d['stats'][pid]['goals']-3; check(sum(1 for x in d['log'] if x['kind']=='stat')==3 and G0>=0,'3 goals recorded as 3 unique events on top of the cumulative totals (G0=%d)'%G0)
+    check(len({x['id'] for x in d['log']})==3,'unique event ids')
+    a.click('text=יומן אירועים ותיקון'); a.wait_for_timeout(400)
+    check(a.locator('.modal >> text=יומן אירועים').count()>=1,'event log modal opens')
+    check(a.locator('[data-act=evUndo]').count()==3,'3 events listed with undo buttons')
+    w=a.evaluate('document.documentElement.scrollWidth'); check(w<=390,'no overflow in log modal: %d'%w)
+    a.screenshot(path='/tmp/ev1.png')
+    # undo the OLDEST event (not the last)
+    a.locator('[data-act=evUndo]').last.click(); a.wait_for_timeout(700)
+    d=[e for e in LOADDB('/tmp/fl-ui2')['evenings'] if e['id']==eid][0]; check(d['stats'][pid]['goals']==G0+2,'undo of the oldest event: +3 -> +2 on top of cumulative base')
+    check(sum(1 for x in d['log'] if x.get('undone'))==1,'exactly one event marked undone')
+    check(a.locator('text=מבוטל').count()>=1,'undone event shown as cancelled')
+    a.locator('[data-act=evUndo]').last.click(); a.wait_for_timeout(700)
+    d=[e for e in LOADDB('/tmp/fl-ui2')['evenings'] if e['id']==eid][0]; check(d['stats'][pid]['goals']==G0+3,'redo restores: +2 -> +3')
+    # move a goal to another player (prompt answers "2")
+    a.locator('[data-act=evFix]').first.click(); a.wait_for_timeout(800)
+    d=[e for e in LOADDB('/tmp/fl-ui2')['evenings'] if e['id']==eid][0]
+    check(sum(v['goals'] for v in d['stats'].values())==tot0+3 and d['stats'][pid]['goals']==G0+2,'goal moved to another player, total unchanged (+3), source +3 -> +2')
+    check(any(x.get('correctedFrom') for x in d['log']),'correction links to original event')
+    a.click('[data-act=evCheck]'); a.wait_for_timeout(600); check(a.locator('text=הכול עקבי').count()==1,'consistency check says consistent')
+    a.screenshot(path='/tmp/ev2.png')
+    b.close()
+print('ok',len(ok),'errs',errs)

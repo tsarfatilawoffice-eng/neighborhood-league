@@ -1,0 +1,14 @@
+{
+  "name": "neighborhood-league",
+  "version": "2.0.0",
+  "private": true,
+  "scripts": {
+    "build": "node scripts/build.js",
+    "start": "node scripts/build.js && node server.js",
+    "test": "node scripts/build.js && node tests/unit/build-sync.test.js && node tests/unit/ratings.test.js && node tests/integration/sqlite.test.js && node tests/integration/snapshot.test.js && node tests/integration/events.test.js && node tests/integration/server.test.js && node tests/integration/performance.test.js && node test.js && node test-engine.js",
+    "build-demo": "node scripts/build.js && node build-demo.js"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

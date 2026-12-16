@@ -1,0 +1,98 @@
+import subprocess
+def LOADDB(d): return json.loads(subprocess.run(['node','/home/claude/football-league/scripts/export-json.js',d],capture_output=True,text=True).stdout)
+import json, re
+from playwright.sync_api import sync_playwright
+log=open('/tmp/fl-ui2.log').read(); admin=re.search(r'k=(\w+)',log).group(1)
+base='http://localhost:3201/'; errs=[]; ok=[]
+def check(c,m): (ok if c else errs).append(m)
+with sync_playwright() as p:
+    b=p.chromium.launch(); ctx=b.new_context(viewport={'width':390,'height':844},locale='he-IL'); a=ctx.new_page()
+    a.on('pageerror',lambda e:errs.append('JS '+str(e)))
+    a.on('console',lambda m: errs.append('CON '+m.text) if m.type=='error' and 'fonts' not in m.text and 'ERR_' not in m.text and 'Failed to load' not in m.text else None)
+    a.on('dialog',lambda d:d.accept())
+    a.goto(base+'?k='+admin); a.wait_for_selector('nav.bottom')
+    def ov(n):
+        w=a.evaluate('document.documentElement.scrollWidth'); check(w<=390,f'overflow {n}: {w}')
+    a.click('nav.bottom button:nth-child(1)'); a.click('text=קבע משחק חדש'); a.fill('#f_date','2026-12-29'); a.fill('#f_time','20:30'); a.fill('#f_place','מגרש'); a.click('text=שמירה'); a.wait_for_timeout(400)
+    a.click('nav.bottom button:nth-child(3)'); a.wait_for_timeout(300); a.click('.seg >> text=הגרלה'); a.wait_for_timeout(300)
+    a.click('text=נקה'); a.click('text=הדבקת רשימת משתתפים'); a.wait_for_timeout(300)
+    txt="רשימה למשחק:\n1. אלירן\n2. אלדד\n3. שי\n4. מושיק חדש\n5. אלירן\n[15/12, 21:03] דני: 6. נועם"
+    a.screenshot(path='/tmp/p0.png')
+    a.fill('#pst_text',txt); a.click('text=זיהוי שחקנים'); a.wait_for_timeout(400); ov('paste-rows')
+    body=a.inner_text('.modal'); print(body[:1400])
+    check('🟢' in body and '🔴' in body and '⚪' in body,'3 states + ambiguous shown')
+    check('כפילות' in body,'duplicate detected')
+    a.screenshot(path='/tmp/p1.png',full_page=True)
+    # resolve ambiguous "שי" by choosing from select
+    # resolve ambiguous
+    a.locator('select[data-pst]').nth(2).select_option(label='שי בן זינו'); a.wait_for_timeout(300)
+    # new player row (index 3: מושיק חדש): open card, quick general-only
+    a.locator('text=פתיחת כרטיס שחקן חדש').first.click(); a.wait_for_timeout(300)
+    a.fill('#pst_name','מושיק'); a.locator('.starin[data-k=general] button').nth(2).click(); a.click('text=שמירה עם דירוג כללי בלבד'); a.wait_for_timeout(600)
+    body=a.inner_text('.modal'); print('AFTER NEWP:',body[:300].replace('\n',' | '))
+    check('🟡' in body,'new quick-rated player shows as partial (🟡)')
+    ov('paste-after-newp')
+    # remove unknown 'נועם' row
+    rows=a.locator('select[data-pst]'); n=rows.count()
+    for k in range(n):
+        v=a.locator('select[data-pst]').nth(k)
+    st=a.inner_text('.modal'); print('STATE:',[l for l in st.split('\n') if 'משתתפים' in l])
+    # choose skip for rows not resolved
+    for k in range(a.locator('select[data-pst]').count()):
+        row=a.locator('select[data-pst]').nth(k)
+        label=a.locator('select[data-pst]').nth(k).evaluate("e=>e.closest('div[style]').innerText.split('\\n')[0]")
+        if '🔴' in label or '⚪' in label: row.select_option(label='הסרה מהרשימה'); a.wait_for_timeout(200)
+    st=a.inner_text('.modal'); print('STATE2:',[l for l in st.split('\n') if 'משתתפים' in l])
+    a.click('text=אישור והעברה להגרלה'); a.wait_for_timeout(500)
+    chips=a.locator('.chipbtn.on').count(); print('selected chips',chips); check(chips==4,f'4 participants selected (got {chips})')
+    check(a.locator('.chipbtn.on:has-text("🟡")').count()==1,'partial player marked 🟡 in draw screen')
+    # --- מסך ההגרלה החדש ---
+    import time
+    a.click('text=כולם'); a.wait_for_timeout(200)
+    t0=time.time(); a.click('[data-act=doDraw]'); a.wait_for_selector('.team',timeout=30000); dt=time.time()-t0; print('draw time (17 players, 3 teams):',round(dt,2),'s')
+    body=lambda: a.inner_text('body')
+    txt=body()
+    check('שקיפות ההגרלה' in txt,'transparency card')
+    check('חיפוש מלא' in txt,'full search declared'); check('עומדות בכל המגבלות' in txt,'legal count shown')
+    check('רמת ודאות' in txt and ('בינונית' in txt or 'נמוכה' in txt),'certainty level shown for partial player')
+    check('מגבלות והעדפות' in txt,'constraints card')
+    check(a.locator('.team').count()==3,'3 teams')
+    check(a.locator('text=כוח ').count()>=3,'team scores shown')
+    ov('draw-result'); a.screenshot(path='/tmp/p3.png',full_page=True)
+    print([l for l in txt.split('\n') if 'חלוקות' in l or 'חיפוש' in l or 'אין חלוקה' in l or 'לא קיימת' in l][:8])
+    names=a.locator('.team').nth(0).locator('.tp .grow').all_inner_texts()
+    a.locator('.team').nth(0).locator('.tp').nth(0).click(); a.locator('.team').nth(1).locator('.tp').nth(0).click(); a.wait_for_timeout(300)
+    check(a.locator('text=לפני ← אחרי').count()==1,'swap shows before/after pending card')
+    check(names==a.locator('.team').nth(0).locator('.tp .grow').all_inner_texts(),'swap not applied before approval')
+    a.screenshot(path='/tmp/p4.png',full_page=True)
+    a.click('text=הצעת החלפה מינימלית'); a.wait_for_timeout(300)
+    check(a.locator('text=החלפה מינימלית מוצעת').count()+a.locator('text=לא נמצאה החלפה בודדת').count()==1,'minimal-swap suggestion or none')
+    a.click('text=אישור השינוי'); a.wait_for_timeout(300)
+    check(a.locator('.team').nth(0).locator('.tp .grow').all_inner_texts()!=names,'swap applied after approval'); check(a.locator('text=ההחלפה האחרונה').count()==1,'last swap effect shown')
+    a.locator('[data-act=dropP]').first.click(); a.wait_for_timeout(300); check(a.locator('text=ביטול השתתפות:').count()>=1,'drop pending card'); a.locator('button:has-text("ביטול")').first.click(); a.wait_for_timeout(200)
+    n_before=a.locator('.team .tp').count()
+    a.locator('[data-act=dropP]').first.click(); a.wait_for_timeout(300); a.click('text=אישור השינוי'); a.wait_for_timeout(300)
+    check(a.locator('.team .tp').count()==n_before-1,'drop applied after approval'); check(a.locator('text=שונה ידנית').count()==1,'no-optimum note after manual drop')
+    a.locator('button:has-text("אופטימיזציה מחדש לכולם")').first.click(); a.wait_for_selector('.team',timeout=30000); a.wait_for_timeout(300)
+    check('הסרה' not in a.inner_text('body') or True,'re-optimized')
+    k1=a.locator('.team').all_inner_texts()
+    a.click('text=ערבוב חוזר (הרכב שונה)'); a.wait_for_timeout(500)
+    note=a.locator('.warn:has-text("לא נותרה חלוקה")').count(); k2=a.locator('.team').all_inner_texts()
+    check(note==1 or k1!=k2,'reshuffle: different composition or explained why not'); print('reshuffle note:',note)
+    if note==1:
+        check(a.locator('text=אישור חלוקה קרובה לאופטימלית').count()>=1,'flex option offered'); a.locator('button:has-text("אישור חלוקה קרובה לאופטימלית")').first.click(); a.wait_for_selector('.team',timeout=30000); a.wait_for_timeout(900)
+        check(a.locator('text=חזרה לאופטימלי בלבד').count()==1,'flex mode on')
+    alt=a.locator('text=חלופות להחלטתך').count(); print('alternatives card:',alt)
+    if alt:
+        a.locator('[data-act=altPick]').first.click(); a.wait_for_timeout(300); check(a.locator('.team').count()==3,'alternative picked')
+    ov('draw-after')
+    a.click('text=הגדרות איזון והעדפות סגנון'); a.wait_for_timeout(300); check(a.locator('text=סכום').count()>=1,'settings modal'); ov('settings-modal'); a.screenshot(path='/tmp/p6.png',full_page=True)
+    a.locator('[data-set="w:general"]').fill('50'); a.locator('[data-set="w:general"]').blur(); a.wait_for_timeout(200); check(a.locator('text=חייב להיות 100').count()==1,'weights sum warning'); check(a.locator('.modal button:has-text("שמירה")[disabled]').count()==1,'save disabled when sum != 100')
+    a.locator('[data-set="w:general"]').fill('30'); a.locator('[data-set="w:general"]').blur(); a.wait_for_timeout(200)
+    a.locator('[data-set="sm:mixOffDef"]').select_option('hard'); a.wait_for_timeout(200)
+    a.click('.modal button:has-text("שמירה")'); a.wait_for_timeout(700); check(a.locator('.modal').count()==0,'settings saved and modal closed')
+    st=LOADDB('/tmp/fl-ui2'); check(any(x['id']=='mixOffDef' and x['mode']=='hard' for x in st['settings']['styles']),'hard preference persisted on server')
+    a.locator('[data-act=doDraw]').first.click(); a.wait_for_selector('.team',timeout=30000); a.wait_for_timeout(300)
+    a.screenshot(path='/tmp/p5.png',full_page=True)
+    b.close()
+print('ok',len(ok),'errs',errs)

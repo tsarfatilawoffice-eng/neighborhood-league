@@ -1,0 +1,871 @@
+(function () {
+'use strict';
+var C = window.Core, SM = window.Summary, DEMO = !!window.DEMO_MODE;
+var S = null, ST = null, KEY = null, LOGIN_ERR = '';
+var U = { tab: 'home', sub: { games: null, stats: 'goals', admin: 'players' }, modal: null, open: {}, draw: { sel: null, k: 3, res: null, colors: null, pick: null, evId: null }, rec: { evId: null }, f: { m: null, target: null, evId: null, cmpA: '', cmpB: '' }, sum: null };
+var $ = document.getElementById('app');
+var SHORT = ['כללי', 'התקפה', 'הגנה', 'כושר', 'שליטה', 'מסירות'];
+var DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+var PAL = ['#4ADE80', '#60A5FA', '#F472B6', '#FBBF24', '#A78BFA', '#34D399', '#F87171', '#22D3EE'];
+
+/* ---------- עזרים ---------- */
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function fdate(d) { var p = d.split('-'); return p[2] + '.' + p[1] + '.' + p[0]; }
+function dname(d) { return DAYS[new Date(d + 'T12:00:00').getDay()]; }
+function isAdmin() { return S && S.me.role === 'admin'; }
+function pl(id) { return S.players.filter(function (p) { return p.id === id; })[0]; }
+function pn(id) { var p = pl(id); return p ? p.name : '?'; }
+function evOf(id) { return S.evenings.filter(function (e) { return e.id === id; })[0]; }
+function tcol(name) { var c = C.COLORS.filter(function (x) { return x.name === name; })[0]; return c ? c.hex : '#9CAFA3'; }
+function tdot(name) { var c = C.COLORS.filter(function (x) { return x.name === name; })[0]; return c ? c.dot : ''; }
+function sortEv(arr, desc) { return arr.slice().sort(function (a, b) { return (a.date < b.date ? -1 : a.date > b.date ? 1 : 0) * (desc ? -1 : 1); }); }
+function nextEv() { return sortEv(S.evenings.filter(function (e) { return e.status === 'upcoming'; }))[0] || null; }
+function lastPlayed() { return sortEv(S.evenings.filter(function (e) { return e.status === 'played'; }), true)[0] || null; }
+function recompute() { ST = C.computeStats(S); }
+function RAW(id) { return S.official[id]; }
+// R = דירוג לחישוב: מדד לא ידוע מוחלף בדירוג הכללי רק לצורך החישוב. הנתון השמור נשאר "לא ידוע"
+function R(id) { var r = S.official[id], o = {}; C.MKEYS.forEach(function (k) { o[k] = r[k] == null ? r.general : r[k]; }); return o; }
+function missing(id) { var r = RAW(id); return C.MKEYS.filter(function (k) { return r[k] == null; }); }
+function isPartial(id) { return missing(id).length > 0; }
+function mname(k) { return C.METRICS.filter(function (m) { return m[0] === k; })[0][1]; }
+function stars(v) { var s = ''; for (var i = 1; i <= 5; i++) s += i <= v ? '★' : '<i>★</i>'; return '<span class="stars">' + s + '</span>'; }
+function avatar(p, lg) { var n = p.name.split(' ').map(function (w) { return w[0]; }).slice(0, 2).join(''), h = 0; for (var i = 0; i < p.name.length; i++) h = (h * 31 + p.name.charCodeAt(i)) % 997; return '<div class="av' + (lg ? ' lg' : '') + '" style="background:' + PAL[h % PAL.length] + '">' + esc(n) + '</div>'; }
+function ic(n) {
+  var P = { home: '<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>', users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.4c2.2.7 3.5 2.6 3.5 5.6"/>', ball: '<circle cx="12" cy="12" r="9"/><path d="M12 7l4 3-1.5 4.5h-5L8 10z"/><path d="M12 3v4M16 10l4.5-1.5M14.5 14.5L17 19M9.5 14.5L7 19M8 10L3.5 8.5"/>', chart: '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>', user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>', cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>', trophy: '<path d="M8 4h8v6a4 4 0 0 1-8 0zM8 6H4v1a3 3 0 0 0 4 3M16 6h4v1a3 3 0 0 1-4 3M12 14v4M8 21h8"/>', cog: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>' };
+  return '<svg viewBox="0 0 24 24">' + (P[n] || '') + '</svg>';
+}
+function jersey(c) { return '<svg viewBox="0 0 24 24" style="width:26px;height:26px"><path d="M8 3 3 6l2 4 2-1v12h10V9l2 1 2-4-5-3c-.5 1.5-2 2.5-4 2.5S8.5 4.5 8 3z" fill="' + (c || '#0b1a12') + '" fill-opacity=".85"/></svg>'; }
+function card(title, body, icon) { return '<div class="card">' + (title ? '<h2>' + (icon ? ic(icon) : '') + title + '</h2>' : '') + body + '</div>'; }
+function toast(m, bad) { var t = document.createElement('div'); t.className = 'toast' + (bad ? ' bad' : ''); t.textContent = m; document.body.appendChild(t); setTimeout(function () { t.remove(); }, 2200); }
+function copy(text) {
+  var done = function () { toast('הועתק'); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
+  function fallback() { var t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); done(); } catch (e) { toast('לא ניתן להעתיק', true); } t.remove(); }
+}
+function wa(text) { window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank'); }
+function baseUrl() { return location.origin === 'null' || location.protocol === 'file:' ? '(כתובת האתר)' : location.origin + location.pathname; }
+
+/* ---------- תקשורת ---------- */
+var Q = Promise.resolve();
+function demoDb() {
+  if (window._DB) return window._DB;
+  try { var s = localStorage.getItem('fl_demo_db'); if (s) window._DB = JSON.parse(s); } catch (e) { }
+  if (!window._DB) window._DB = C.newDb();
+  return window._DB;
+}
+function call(method, url, body) {
+  if (DEMO) { var db = demoDb(), r = C.handle(db, method, url, KEY, body); if (r.save) { try { localStorage.setItem('fl_demo_db', JSON.stringify(db)); } catch (e) { } } return Promise.resolve(r); }
+  return fetch(url, { method: method, headers: { 'Content-Type': 'application/json', 'X-Key': KEY || '' }, body: body ? JSON.stringify(body) : undefined })
+    .then(function (r) { return r.json().then(function (d) { return { status: r.status, data: d }; }); })
+    .catch(function () { return { status: 0, data: { error: 'אין חיבור לשרת' } }; });
+}
+function load() {
+  return call('GET', '/api/state').then(function (r) {
+    if (r.status === 200) { if (!PEND.length) { S = r.data; recompute(); } LOGIN_ERR = ''; }
+    else if (r.status === 0 && S) { /* אין חיבור: ממשיכים עם מה שיש */ }
+    else { S = null; LOGIN_ERR = r.status === 401 ? 'הקישור אינו מזוהה, בוטל, או שהשחקן אינו פעיל. יש לפנות למנהל לקבלת קישור חדש.' : (r.data.error || 'שגיאה'); }
+    render(); return r;
+  });
+}
+/* תור פעולות רישום: כל פעולה נושאת reqId, ולכן לחיצה כפולה, רענון או חיבור שנופל לא סופרים פעמיים */
+var PEND = []; try { PEND = JSON.parse(localStorage.getItem('fl_pend') || '[]'); } catch (e) { PEND = []; }
+var flushing = false;
+function savePend() { try { localStorage.setItem('fl_pend', JSON.stringify(PEND)); } catch (e) { } }
+function rid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
+function enqueue(url, body) { body.reqId = rid(); PEND.push({ url: url, body: body }); savePend(); flush(); }
+function flush() {
+  if (flushing || !PEND.length) return; flushing = true;
+  (function next() {
+    if (!PEND.length) { flushing = false; load(); return; }
+    var it = PEND[0];
+    call('POST', it.url, it.body).then(function (r) {
+      if (r.status === 0) { flushing = false; render(); setTimeout(flush, 3000); return; } // אין חיבור: הפעולה נשארת בתור וננסה שוב עם אותו reqId
+      PEND.shift(); savePend();
+      if (r.status === 401) { PEND = []; savePend(); flushing = false; S = null; LOGIN_ERR = 'הקישור אינו מזוהה, בוטל, או שהשחקן אינו פעיל.'; render(); return; }
+      if (r.status !== 200) toast((r.data && r.data.error) || 'שגיאה', true);
+      else if (!PEND.length && r.data.state) { S = r.data.state; recompute(); }
+      render(); next();
+    });
+  })();
+}
+window.addEventListener('online', flush);
+function mut(method, url, body, okMsg) {
+  Q = Q.then(function () { return call(method, url, body); }).then(function (r) {
+    if (r.status === 200 && r.data.state) { if (!PEND.length) { S = r.data.state; recompute(); } render(); if (okMsg) toast(okMsg); return r; }
+    toast((r.data && r.data.error) || 'שגיאה', true);
+    return load().then(function () { return r; });
+  });
+  return Q;
+}
+
+/* ---------- גרפים ---------- */
+function radar(series) {
+  var cx = 120, cy = 112, Rr = 70, n = 6, h = '<svg class="chart" viewBox="0 0 240 230" style="max-width:300px;margin:0 auto">';
+  function pt(i, v) { var a = 2 * Math.PI * i / n; return [cx + Rr * v / 5 * Math.sin(a), cy - Rr * v / 5 * Math.cos(a)]; }
+  [1, 2, 3, 4, 5].forEach(function (l) { h += '<polygon points="' + [0, 1, 2, 3, 4, 5].map(function (i) { return pt(i, l).join(','); }).join(' ') + '" fill="none" stroke="#314339" stroke-width="1"/>'; });
+  for (var i = 0; i < n; i++) { var e = pt(i, 5), lp = pt(i, 6.6); h += '<line x1="' + cx + '" y1="' + cy + '" x2="' + e[0] + '" y2="' + e[1] + '" stroke="#314339"/><text x="' + lp[0] + '" y="' + (lp[1] + 4) + '" fill="#9CAFA3" font-size="11" text-anchor="middle">' + SHORT[i] + '</text>'; }
+  series.forEach(function (s) {
+    var pts = s.vals.map(function (v, i) { return pt(i, v).join(','); }).join(' ');
+    h += '<polygon points="' + pts + '" fill="' + s.color + '" fill-opacity="' + (s.dash ? 0.05 : 0.25) + '" stroke="' + s.color + '" stroke-width="2"' + (s.dash ? ' stroke-dasharray="4 3"' : '') + '/>';
+  });
+  return h + '</svg>';
+}
+function bars(r) { return C.METRICS.map(function (m) { var v = r[m[0]]; return '<div class="barrow"><span>' + m[1] + '</span><div class="bar">' + (v == null ? '' : '<i style="width:' + (v * 20) + '%"></i>') + '</div><b>' + (v == null ? '—' : v) + '</b></div>'; }).join(''); }
+function line(points, color) {
+  if (points.length < 2) return '<p class="muted small">אין עדיין מספיק נתונים לגרף (נדרשות לפחות שתי נקודות).</p>';
+  var W = 300, H = 110, pad = 20, ys = points.map(function (p) { return p.y; }), mn = Math.min.apply(0, ys), mx = Math.max.apply(0, ys); if (mx === mn) { mx += 1; mn -= 1; }
+  var xs = function (i) { return pad + i * (W - 2 * pad) / (points.length - 1); }, yv = function (v) { return H - pad - (v - mn) / (mx - mn) * (H - 2 * pad); };
+  var h = '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '"><polyline fill="none" stroke="' + (color || '#4ADE80') + '" stroke-width="2.5" points="' + points.map(function (p, i) { return xs(i) + ',' + yv(p.y); }).join(' ') + '"/>';
+  points.forEach(function (p, i) { h += '<circle cx="' + xs(i) + '" cy="' + yv(p.y) + '" r="4" fill="' + (color || '#4ADE80') + '"/><text x="' + xs(i) + '" y="' + (yv(p.y) - 8) + '" fill="#F1F5F3" font-size="11" text-anchor="middle">' + p.y + '</text><text x="' + xs(i) + '" y="' + (H - 4) + '" fill="#9CAFA3" font-size="10" text-anchor="middle">' + esc(p.x) + '</text>'; });
+  return h + '</svg>';
+}
+function leagueAvg() { var act = S.players.filter(function (p) { return p.active; }), o = []; C.MKEYS.forEach(function (k) { o.push(act.reduce(function (s, p) { return s + R(p.id)[k]; }, 0) / act.length); }); return o; }
+function vals(id) { return C.MKEYS.map(function (k) { return R(id)[k]; }); }
+
+/* ---------- בית ---------- */
+function top(arr, key) { var mx = Math.max.apply(0, arr.map(function (x) { return x[key]; }).concat([0])); return mx > 0 ? { n: mx, list: arr.filter(function (x) { return x[key] === mx; }) } : null; }
+function nextBlock(ev) {
+  var h = '<div style="font-size:22px;font-weight:800">יום ' + dname(ev.date) + ', ' + fdate(ev.date) + '</div><div class="muted">' + [ev.time, ev.place].filter(Boolean).map(esc).join(' · ') + '</div>' + (ev.note ? '<div class="small muted" style="margin-top:4px">' + esc(ev.note) + '</div>' : '');
+  var yes = [], no = [], act = S.players.filter(function (p) { return p.active; });
+  act.forEach(function (p) { if (ev.attendance[p.id] === 'yes') yes.push(p); else if (ev.attendance[p.id] === 'no') no.push(p); });
+  h += '<div style="margin:12px 0 4px"><span class="big" style="color:var(--accent)">' + yes.length + '</span> <span class="muted">מאשרים הגעה</span></div>';
+  if (S.me.role === 'player') {
+    var my = ev.attendance[S.me.pid];
+    h += '<div class="row" style="margin:8px 0"><button class="btn grow ' + (my === 'yes' ? '' : 'sec') + '" data-act="rsvp" data-ev="' + ev.id + '" data-s="yes">אני מגיע</button><button class="btn grow ' + (my === 'no' ? 'danger' : 'sec') + '" data-act="rsvp" data-ev="' + ev.id + '" data-s="no">לא מגיע</button></div>';
+  }
+  if (yes.length) h += '<div style="margin-top:8px">' + yes.map(function (p) { return '<span class="chipbtn" style="cursor:default">' + esc(p.name) + '</span>'; }).join('') + '</div>';
+  if (no.length) h += '<div class="small muted">לא מגיעים: ' + no.map(function (p) { return esc(p.name); }).join(', ') + '</div>';
+  h += '<div class="small muted">ללא תשובה: ' + (act.length - yes.length - no.length) + '</div>';
+  if (isAdmin()) h += '<div class="row" style="margin-top:10px"><button class="btn sec sm grow" data-act="editEv" data-ev="' + ev.id + '">עריכת פרטים</button><button class="btn sm grow" data-act="goDraw" data-ev="' + ev.id + '">להגרלת קבוצות</button></div>';
+  return h;
+}
+function teamsBlock(ev) {
+  return ev.teams.map(function (t) { return '<div class="row" style="padding:7px 0;align-items:flex-start"><span style="margin-top:2px">' + jersey(tcol(t.color)) + '</span><div class="grow"><b style="color:' + tcol(t.color) + '">' + t.color + '</b><div class="small">' + t.pids.map(function (i) { return esc(pn(i)); }).join(', ') + '</div></div></div>'; }).join('');
+}
+function lastBlock(ev) {
+  var h = '<div class="muted small">יום ' + dname(ev.date) + ', ' + fdate(ev.date) + '</div><div class="grid3" style="margin:10px 0">';
+  ev.teams.forEach(function (t) { h += '<div class="tile" style="border-top:3px solid ' + tcol(t.color) + '"><div class="big">' + (t.wins || 0) + '</div><div class="lbl">' + t.color + '<br>ניצחונות</div></div>'; });
+  h += '</div>';
+  var sc = []; ev.teams.forEach(function (t) { t.pids.forEach(function (i) { var s = ev.stats[i] || {}; if (s.goals || s.assists) sc.push({ id: i, g: s.goals || 0, a: s.assists || 0, c: t.color }); }); });
+  sc.sort(function (a, b) { return b.g - a.g || b.a - a.a; });
+  if (sc.length) h += '<div class="small">' + sc.map(function (x) { return '<span style="display:inline-block;white-space:nowrap;margin:3px 0 3px 12px"><span class="dot" style="background:' + tcol(x.c) + '"></span> ' + esc(pn(x.id)) + (x.g ? ' ⚽' + x.g : '') + (x.a ? ' 🅰️' + x.a : '') + '</span>'; }).join('') + '</div>';
+  var cnt = ev.mvpCounts || {}, ids = Object.keys(cnt), mx = Math.max.apply(0, ids.map(function (i) { return cnt[i]; }).concat([0]));
+  if (mx > 0) h += '<div style="margin-top:8px"><span class="pill g">שחקן מצטיין: ' + ids.filter(function (i) { return cnt[i] === mx; }).map(pn).map(esc).join(', ') + ' (' + mx + ')</span></div>';
+  h += '<div class="small muted" style="margin-top:6px">' + (ev.teams.some(function (t) { return t.losses == null; }) ? 'הפסדים ותיקו לא נמדדו בערב זה.' : '') + '</div>';
+  return h;
+}
+function kingsBlock() {
+  var arr = Object.keys(ST.players).map(function (k) { return ST.players[k]; }).filter(function (x) { return x.nights > 0; });
+  function col(title, key) { var t = top(arr, key); return '<div class="tile"><div class="lbl" style="margin:0 0 6px">' + title + '</div>' + (t ? '<div class="big" style="color:var(--accent)">' + t.n + '</div><div class="small" style="margin-top:6px">' + t.list.map(function (x) { return esc(x.name); }).join('<br>') + '</div>' : '<div class="muted">—</div>') + '</div>'; }
+  return '<div class="grid2">' + col('מלכי השערים', 'goals') + col('מלכי הבישולים', 'assists') + '</div>';
+}
+function winsTable(limit) {
+  var arr = Object.keys(ST.players).map(function (k) { return ST.players[k]; }).filter(function (x) { return x.nights > 0; }).sort(function (a, b) { return b.wins - a.wins || b.goals - a.goals; });
+  var h = '<div class="tbl"><div class="r h" style="grid-template-columns:26px 1fr 42px 52px"><span></span><span>שחקן</span><span class="num">ערבים</span><span class="num">ניצחונות</span></div>', rk = 0, prev = null;
+  arr.slice(0, limit || 99).forEach(function (x, i) { if (x.wins !== prev) rk = i + 1; prev = x.wins; h += '<div class="r ' + (rk === 1 ? 'r1' : '') + '" style="grid-template-columns:26px 1fr 42px 52px"><span class="rank">' + rk + '</span><span class="nmc">' + esc(x.name) + '</span><span class="num">' + x.nights + '</span><span class="num hi">' + x.wins + '</span></div>'; });
+  return h + '</div>';
+}
+function vHome() {
+  var ev = nextEv(), h = '';
+  h += card('המשחק הקרוב', ev ? nextBlock(ev) : '<p class="muted">עדיין לא נקבע משחק קרוב.</p>' + (isAdmin() ? '<button class="btn block" data-act="newEv">קבע משחק חדש</button>' : ''), 'cal');
+  if (ev) h += card('הקבוצות שהוגרלו', ev.teams.length ? teamsBlock(ev) : '<p class="muted">הקבוצות טרם הוגרלו.</p>', 'users');
+  var lp = lastPlayed(); if (lp) h += card('תוצאות הערב האחרון', lastBlock(lp), 'ball');
+  h += card('מלכי השערים והבישולים', kingsBlock(), 'trophy');
+  h += card('טבלת ניצחונות מצטברת', winsTable(8) + '<button class="btn sec sm block" style="margin-top:10px" data-act="goStats" data-s="wins">לטבלה המלאה</button>', 'chart');
+  return h;
+}
+
+/* ---------- שחקנים ---------- */
+function ratingTrend(id) {
+  var hs = S.ratingHistory.filter(function (x) { return x.pid === id; }).sort(function (a, b) { return a.ts < b.ts ? -1 : 1; });
+  if (hs.length < 2) return { t: null, hs: hs };
+  var av = function (r) { return C.MKEYS.reduce(function (s, k) { return s + r[k]; }, 0) / 6; }, d = av(hs[hs.length - 1].after) - av(hs[hs.length - 2].after);
+  return { t: d > 0.05 ? 'up' : d < -0.05 ? 'down' : 'flat', hs: hs };
+}
+function trendLbl(t) { return t === 'up' ? '<span class="trend up">▲ עלייה</span>' : t === 'down' ? '<span class="trend down">▼ ירידה</span>' : t === 'flat' ? '<span class="trend flat">● יציב</span>' : '<span class="muted small">אין מספיק נתונים</span>'; }
+var TRENDS = [['goals', 'כיבוש שערים'], ['assists', 'בישולים'], ['overall', 'יכולת כללית'], ['defense', 'תרומה הגנתית'], ['teamplay', 'משחק קבוצתי'], ['fitness', 'כושר'], ['wins', 'ניצחונות']];
+function trendTxt(t) { return t === 'na' ? '<span class="muted small">לא רלוונטי לשחקן הגנתי</span>' : t ? trendLbl(t) : '<span class="muted small">אין מספיק מידע לקביעת מגמה</span>'; }
+function plCard(p) {
+  var s = ST.players[p.id], r = R(p.id);
+  return '<div class="pl" data-act="player" data-id="' + p.id + '" style="' + (p.active ? '' : 'opacity:.5') + '">' + avatar(p) + '<div class="grow"><div class="nm">' + esc(p.name) + (p.active ? '' : ' (לא פעיל)') + '</div>' + stars(r.general) + '</div><div class="mini"><span><b>' + s.goals + '</b> שערים</span><span><b>' + s.assists + '</b> בישולים</span><span><b>' + s.wins + '</b> נצ׳</span></div></div>';
+}
+function vPlayers() {
+  var act = S.players.filter(function (p) { return p.active; }), ina = S.players.filter(function (p) { return !p.active; });
+  var h = '<div class="card">' + act.map(plCard).join('') + (isAdmin() ? ina.map(plCard).join('') : '') + '</div>';
+  if (isAdmin()) h += '<button class="btn block" data-act="addPlayer">הוספת שחקן</button>';
+  return h;
+}
+function playerModal(id) {
+  var p = pl(id), s = ST.players[id], r = R(id), tr = ratingTrend(id), la = leagueAvg(), h = '';
+  h += '<div class="row" style="margin-bottom:10px">' + avatar(p, 1) + '<div class="grow"><div style="font-size:22px;font-weight:800">' + esc(p.name) + '</div>' + stars(r.general) + '<div class="small muted">' + esc(p.traits || '') + '</div></div></div>';
+  h += '<div class="grid3"><div class="tile"><div class="big">' + s.goals + '</div><div class="lbl">שערים</div></div><div class="tile"><div class="big">' + s.assists + '</div><div class="lbl">בישולים</div></div><div class="tile"><div class="big">' + s.wins + '</div><div class="lbl">ניצחונות</div></div></div>';
+  h += '<div class="card" style="margin-top:12px"><h2>יכולות</h2>' + radar([{ vals: la, color: '#9CAFA3', dash: 1 }, { vals: vals(id), color: '#4ADE80' }]) + '<div class="legend"><span><span class="dot" style="background:#4ADE80"></span> ' + esc(p.name) + '</span><span><span class="dot" style="background:#9CAFA3"></span> ממוצע הליגה</span></div>' + bars(RAW(id)) + (isAdmin() && isPartial(id) ? '<p class="small muted">🟡 מדדים שמסומנים ב-״—״ לא ידועים (לא אפס). בהגרלה הם מוחלפים זמנית בדירוג הכללי.</p><button class="btn sec sm block" data-act="cmplOpen" data-id="' + id + '">השלמת מדדים חסרים</button>' : '') + '</div>';
+  h += '<div class="card"><h2>סטטיסטיקה אישית</h2><div class="frow"><span>ערבי השתתפות</span><b>' + s.nights + '</b></div><div class="frow"><span>מעורבות בשערים</span><b>' + s.involvement + '</b></div><div class="frow"><span>ממוצע שערים לערב</span><b>' + (s.avgGoals == null ? '—' : s.avgGoals.toFixed(2)) + '</b></div><div class="frow"><span>ממוצע בישולים לערב</span><b>' + (s.avgAssists == null ? '—' : s.avgAssists.toFixed(2)) + '</b></div><div class="frow"><span>הפסדים / תיקו</span><b>' + (s.mNights ? s.losses + ' / ' + s.draws : 'לא נמדד') + '</b></div><div class="frow"><span>אחוז הצלחה</span><b>' + (s.successPct == null ? 'אין מספיק נתונים' : s.successPct + '%') + '</b></div><div class="frow"><span>כתרי שחקן מצטיין</span><b>' + s.mvpTitles + '</b></div></div>';
+  var fm = s.form, fmTxt = !fm || fm.state == null ? '<span class="muted small">אין מספיק נתונים: נדרשים 4 ערבים (יש ' + (fm ? fm.n : s.nights) + ')</span>' : '<b>' + fm.idx + '/100 · ' + (fm.state === 'up' ? 'במגמת עלייה' : fm.state === 'down' ? 'במגמת ירידה' : 'יציב') + '</b>';
+  h += '<div class="card"><h2>מדד כושר משחק עדכני</h2><div class="frow"><span>3 הערבים האחרונים מול הממוצע הקודם</span>' + fmTxt + '</div><p class="small muted" style="margin-top:6px">50 = כרגיל לשחקן. ' + (fm && fm.basis === 'wins' ? 'שחקן הגנתי נמדד לפי ניצחונות הקבוצה בלבד, לא לפי שערים. ' : '') + 'המדד אינו משנה את הדירוג הרשמי.</p></div>';
+  h += '<div class="card"><h2>מגמות</h2>' + TRENDS.map(function (x) { return '<div class="frow"><span>' + x[1] + '</span><b>' + trendTxt(s.trends[x[0]]) + '</b></div>'; }).join('') + '<p class="small muted" style="margin-top:8px">כל מגמה נבדקת בנפרד. שחקן הגנתי לא מוצג כבירידה בגלל שלא כבש.</p></div>';
+  var cum = 0, pts = s.history.map(function (x) { cum += x.g + x.a; return { x: fdate(x.date).slice(0, 5), y: cum }; });
+  h += '<div class="card"><h2>שיפור לאורך זמן: מעורבות מצטברת</h2>' + line(pts) + '</div>';
+  var rp = tr.hs.map(function (x) { return { x: fdate(x.ts.slice(0, 10)).slice(0, 5), y: x.after.general }; });
+  h += '<div class="card"><h2>היסטוריית דירוג כללי</h2>' + line(rp, '#EAB308') + '<div class="small muted">' + tr.hs.map(function (x) { return fdate(x.ts.slice(0, 10)) + ': ' + esc(x.source) + (x.before ? ' (' + C.METRICS.filter(function (m) { return x.before[m[0]] !== x.after[m[0]]; }).map(function (m) { return m[1] + ' ' + (x.before[m[0]] == null ? '—' : x.before[m[0]]) + '←' + (x.after[m[0]] == null ? '—' : x.after[m[0]]); }).join(', ') + ')' : ''); }).join('<br>') + '</div></div>';
+  h += '<div class="card"><h2>היסטוריית ביצועים</h2>' + (s.history.length ? s.history.slice().reverse().map(function (x) { return '<div class="frow"><span><span class="dot" style="background:' + tcol(x.color) + '"></span> ' + fdate(x.date) + ' · ' + x.color + '</span><span>⚽' + x.g + ' 🅰️' + x.a + ' · ' + x.wins + ' נצ׳</span></div>'; }).join('') : '<p class="muted">עדיין לא שיחק.</p>') + '</div>';
+  if (isAdmin()) h += '<div class="row"><button class="btn sec grow" data-act="editRating" data-id="' + id + '">עריכת דירוג</button><button class="btn sec grow" data-act="link" data-id="' + id + '">קישור אישי</button></div><div class="row" style="margin-top:8px"><button class="btn sec sm grow" data-act="editPlayer" data-id="' + id + '">שם ומאפיינים</button><button class="btn sec sm grow" data-act="toggleActive" data-id="' + id + '">' + (p.active ? 'סימון כלא פעיל' : 'סימון כפעיל') + '</button></div>';
+  return h;
+}
+
+/* ---------- משחקים והגרלות ---------- */
+function vGames() {
+  var tabs = isAdmin() ? [['record', 'רישום'], ['draw', 'הגרלה'], ['list', 'ערבים']] : [['list', 'ערבים']];
+  if (!U.sub.games || !tabs.some(function (t) { return t[0] === U.sub.games; })) U.sub.games = tabs[0][0];
+  var h = tabs.length > 1 ? seg(tabs, U.sub.games, 'games') : '';
+  return h + ({ record: vRecord, draw: vDraw, list: vList })[U.sub.games]();
+}
+function seg(tabs, cur, key) { return '<div class="seg">' + tabs.map(function (t) { return '<button class="' + (t[0] === cur ? 'on' : '') + '" data-act="sub" data-k="' + key + '" data-v="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>'; }
+function vList() {
+  var evs = sortEv(S.evenings, true), h = '';
+  if (!evs.length) return card('', '<p class="muted">אין ערבים.</p>');
+  evs.forEach(function (ev) {
+    var open = U.open[ev.id];
+    h += '<div class="card"><div class="row sp" data-act="toggleEv" data-ev="' + ev.id + '" style="cursor:pointer"><div><b>יום ' + dname(ev.date) + ', ' + fdate(ev.date) + '</b><div class="small muted">' + [ev.time, ev.place].filter(Boolean).map(esc).join(' · ') + '</div></div><span class="pill ' + (ev.status === 'played' ? 'g' : '') + '">' + (ev.status === 'played' ? 'הסתיים' : 'קרוב') + '</span></div>';
+    if (ev.teams.length) h += '<div class="row wrap" style="margin-top:10px">' + ev.teams.map(function (t) { return '<span class="chipbtn" style="cursor:default;border-color:' + tcol(t.color) + '"><span class="dot" style="background:' + tcol(t.color) + '"></span>' + t.color + ' <b>' + (t.wins || 0) + '</b></span>'; }).join('') + '</div>';
+    if (open) {
+      if (ev.teams.length) h += ev.status === 'played' ? lastBlock(ev) : '';
+      ev.teams.forEach(function (t) { h += '<div class="small" style="margin-top:6px"><b style="color:' + tcol(t.color) + '">' + t.color + ':</b> ' + t.pids.map(function (i) { var s = ev.stats[i] || {}; return esc(pn(i)) + (s.goals || s.assists ? ' (' + (s.goals ? '⚽' + s.goals : '') + (s.assists ? ' 🅰️' + s.assists : '') + ')' : ''); }).join(', ') + '</div>'; });
+      if (isAdmin()) h += '<div class="row" style="margin-top:10px"><button class="btn sm grow" data-act="openRec" data-ev="' + ev.id + '">פתיחה לרישום</button><button class="btn sec sm grow" data-act="summary" data-ev="' + ev.id + '">סיכום ערב</button></div>';
+    }
+    h += '</div>';
+  });
+  return h;
+}
+function stepper(act, data, v, s) { return '<div class="step ' + (s ? 's' : '') + '"><button data-act="' + act + '" ' + data + ' data-d="-1">−</button><b>' + (v == null ? '—' : v) + '</b><button class="p" data-act="' + act + '" ' + data + ' data-d="1">+</button></div>'; }
+function lastActionText(ev) {
+  var a = ev.lastAction; if (!a) return 'אין פעולה לביטול';
+  if (a.kind === 'stat') return esc(pn(a.pid)) + ' · ' + (a.field === 'goals' ? 'שערים' : 'בישולים') + ' ' + a.prev + '←' + a.next;
+  var t = ev.teams[a.team]; return (t ? t.color : '') + ' · ' + { wins: 'ניצחונות', losses: 'הפסדים', draws: 'תיקו' }[a.field] + ' ' + (a.prev == null ? '—' : a.prev) + '←' + a.next;
+}
+// שעון משחק: מקומי למכשיר המנהל (לא משותף). נשמר ב-localStorage כדי לשרוד רענון
+var CLK = { run: false, left: 600, total: 600, end: 0 }; try { var c0 = JSON.parse(localStorage.getItem('fl_clk') || 'null'); if (c0) { CLK = c0; if (CLK.run) CLK.left = Math.max(0, Math.round((CLK.end - Date.now()) / 1000)); } } catch (e) { }
+function clkSave() { try { localStorage.setItem('fl_clk', JSON.stringify(CLK)); } catch (e) { } }
+function clkTxt() { var l = Math.max(0, CLK.left); return Math.floor(l / 60) + ':' + ('0' + (l % 60)).slice(-2); }
+setInterval(function () {
+  if (!CLK.run) return; CLK.left = Math.max(0, Math.round((CLK.end - Date.now()) / 1000));
+  var el = document.getElementById('clk'); if (el) el.textContent = clkTxt();
+  if (CLK.left <= 0) { CLK.run = false; clkSave(); try { if (navigator.vibrate) navigator.vibrate([300, 150, 300]); } catch (e) { } render(); }
+}, 500);
+function vSchedule(ev) {
+  var adm = isAdmin(), ms = ev.matches || [], cur = Math.min(U.rec.cur || 0, Math.max(0, ms.length - 1)), h = '';
+  h += '<div class="card"><h2>סדר משחקים ושעון</h2>';
+  h += '<div class="center" style="padding:6px 0"><div id="clk" style="font-size:54px;font-weight:800;letter-spacing:2px">' + clkTxt() + '</div><div class="small muted">שעון המשחק פועל במכשיר הזה בלבד' + (CLK.left <= 0 && !CLK.run ? ' · הזמן נגמר' : '') + '</div></div>';
+  if (adm) h += '<div class="grid2"><button class="btn ' + (CLK.run ? 'sec' : '') + '" data-act="clkToggle">' + (CLK.run ? 'עצירה' : CLK.left < CLK.total && CLK.left > 0 ? 'המשך' : 'התחלה') + '</button><button class="btn sec" data-act="clkReset">איפוס</button></div><div class="row sp" style="margin-top:8px"><span class="small muted">אורך משחק (דקות)</span><div class="step"><button data-act="clkLen" data-d="-1">−</button><b>' + Math.round(CLK.total / 60) + '</b><button class="p" data-act="clkLen" data-d="1">+</button></div></div>';
+  if (!ms.length) h += adm ? '<button class="btn sec block" style="margin-top:10px" data-act="mGen">יצירת סדר משחקים (סבב בין הקבוצות)</button>' : '<p class="muted small">סדר המשחקים עדיין לא נקבע.</p>';
+  else {
+    h += '<div style="margin-top:10px">' + ms.map(function (m, i) {
+      var sc = m.ga == null ? '' : ' <b>' + m.ga + ' : ' + m.gb + '</b>';
+      return '<div class="frow" style="' + (i === cur ? 'background:rgba(74,222,128,.12);border-radius:8px;padding:6px' : '') + '"><span data-act="mCur" data-i="' + i + '" style="cursor:pointer">' + (i + 1) + '. ' + tdot(ev.teams[m.a].color) + ' ' + ev.teams[m.a].color + ' מול ' + tdot(ev.teams[m.b].color) + ' ' + ev.teams[m.b].color + sc + '</span>' + (adm ? '<button class="chipbtn" data-act="mScore" data-i="' + i + '">' + (m.ga == null ? 'תוצאה' : 'עריכה') + '</button>' : '') + '</div>';
+    }).join('') + '</div><div class="small muted">תוצאות המשחקים נרשמות כאן כתיעוד. ניצחונות לטבלה נרשמים במונים למטה, כדי שלא יירשם דבר פעמיים.</div>';
+    if (adm) h += '<button class="btn sec sm block" style="margin-top:8px" data-act="mGen" data-force="1">יצירה מחדש</button>';
+  }
+  return h + '</div>';
+}
+function vRecord() {
+  var evs = sortEv(S.evenings.filter(function (e) { return e.teams.length; }), true);
+  if (!evs.length) return card('', '<p class="muted">אין עדיין ערב עם קבוצות. אפשר להגריל בלשונית ההגרלה.</p>');
+  var ev = evOf(U.rec.evId); if (!ev || !ev.teams.length) ev = evs.filter(function (e) { return e.status === 'upcoming'; })[0] || evs[0]; U.rec.evId = ev.id;
+  var h = '';
+  if (evs.length > 1) h += '<div class="seg">' + evs.map(function (e) { return '<button class="' + (e.id === ev.id ? 'on' : '') + '" data-act="recEv" data-ev="' + e.id + '">' + fdate(e.date).slice(0, 5) + '</button>'; }).join('') + '</div>';
+  h += '<div class="card" style="position:sticky;top:56px;z-index:4"><div class="row sp"><div><b>' + fdate(ev.date) + '</b> <span class="pill ' + (ev.status === 'played' ? 'g' : '') + '">' + (ev.status === 'played' ? 'הסתיים' : 'בעיצומו') + '</span><div class="small muted" style="margin-top:2px">אחרון: ' + lastActionText(ev) + '</div></div><button class="btn sec sm" data-act="undo" data-ev="' + ev.id + '"' + (ev.lastAction ? '' : ' disabled') + '>בטל</button></div><button class="btn sec sm" style="margin-top:6px" data-act="evLog" data-ev="' + ev.id + '">יומן אירועים ותיקון (' + (ev.events || []).length + ')</button></div>';
+  h += vSchedule(ev);
+  var meas = ev.teams.every(function (t) { return t.losses != null && t.draws != null; });
+  h += '<div class="card"><div class="row sp"><div><b>הפסדים ותיקו</b><div class="small muted">' + (meas ? 'נמדדים בערב הזה' : 'לא נמדדו (לא אפס, פשוט לא נרשם)') + '</div></div><button class="btn sec sm" data-act="measure" data-ev="' + ev.id + '" data-on="' + (meas ? '0' : '1') + '">' + (meas ? 'סימון כלא נמדד' : 'מדידת הפסדים ותיקו') + '</button></div></div>';
+  ev.teams.forEach(function (t, ti) {
+    var gsum = t.pids.reduce(function (s, i) { return s + ((ev.stats[i] || {}).goals || 0); }, 0);
+    h += '<div class="team"><div class="th" style="background:' + tcol(t.color) + '">' + jersey() + '<span class="grow">' + t.color + '</span><span class="small">' + gsum + ' שערים</span></div><div class="tb">';
+    var rd = 'data-ev="' + ev.id + '" data-t="' + ti + '"';
+    h += '<div class="center" style="padding:10px 0 6px"><div class="lbl2">ניצחונות</div><div style="display:flex;justify-content:center">' + stepper('res', rd + ' data-f="wins"', t.wins || 0) + '</div></div>';
+    if (meas) h += '<div class="grid2" style="padding-bottom:8px"><div class="center"><div class="lbl2">הפסדים</div><div style="display:flex;justify-content:center">' + stepper('res', rd + ' data-f="losses"', t.losses, 1) + '</div></div><div class="center"><div class="lbl2">תיקו</div><div style="display:flex;justify-content:center">' + stepper('res', rd + ' data-f="draws"', t.draws, 1) + '</div></div></div>';
+    t.pids.forEach(function (i) {
+      var s = ev.stats[i] || { goals: 0, assists: 0 };
+      h += '<div style="padding:10px 0;border-top:1px solid var(--bd)"><div style="font-weight:700;margin-bottom:6px">' + esc(pn(i)) + '</div><div class="grid2"><div class="center"><div class="lbl2">שערים</div>' + stepper('stat', 'data-ev="' + ev.id + '" data-p="' + i + '" data-f="goals"', s.goals || 0) + '</div><div class="center"><div class="lbl2">בישולים</div>' + stepper('stat', 'data-ev="' + ev.id + '" data-p="' + i + '" data-f="assists"', s.assists || 0) + '</div></div></div>';
+    });
+    h += '</div></div>';
+  });
+  var mv = ev.mvp || {}, cnt = C.tally(mv), ids = Object.keys(cnt);
+  if (ids.length) h += card('הצבעות לשחקן המצטיין', ids.sort(function (a, b) { return cnt[b] - cnt[a]; }).map(function (i) { return '<div class="frow"><span>' + esc(pn(i)) + '</span><b>' + cnt[i] + '</b></div>'; }).join(''));
+  h += '<div class="row"><button class="btn sec grow" data-act="summary" data-ev="' + ev.id + '">סיכום ערב</button><button class="btn grow ' + (ev.status === 'played' ? 'sec' : '') + '" data-act="status" data-ev="' + ev.id + '" data-s="' + (ev.status === 'played' ? 'upcoming' : 'played') + '">' + (ev.status === 'played' ? 'פתיחה מחדש' : 'סיום ערב') + '</button></div>';
+  return h;
+}
+// חיבור מנוע האיזון (engine.js). ההתאמה לביצועים משפיעה על האיזון בלבד ואינה משנה דירוגים
+var EN = window.Engine;
+function drawAdj(ids) {
+  var info = {}, vals = [], out = {};
+  Object.keys(ST.players).forEach(function (id) {
+    var st = ST.players[id]; if (!st || st.nights < 3 || !st.history || !st.history.length) return;
+    var off = S.official[id], def = !!off && off.defense != null && off.attack != null && off.defense >= 4 && off.defense > off.attack, rec = st.history.slice(-5);
+    info[id] = { def: def, v: rec.reduce(function (z, x) { return z + x.g + 0.7 * x.a; }, 0) / rec.length }; if (!def) vals.push(info[id].v);
+  });
+  ids.forEach(function (id) { if (info[id]) { var v = EN.statAdjust(ST.players[id], info[id].def, vals); if (v) out[id] = v; } });
+  return out;
+}
+function drawCtx(ids, k) {
+  var Rm = {}, tr = {}, syn = {}, prev = [];
+  ids.forEach(function (i) { Rm[i] = R(i); tr[i] = pl(i).traits || ''; });
+  S.evenings.filter(function (e) { return e.status === 'played' && e.teams.length && e.id !== U.draw.evId; }).sort(function (x, y) { return x.date < y.date ? 1 : -1; }).slice(0, 6).forEach(function (e) { e.teams.forEach(function (t) { prev.push(t.pids); }); });
+  (ST.pairs || []).forEach(function (q) { if (q.nights >= 3) syn[q.a + '|' + q.b] = (q.wins / q.nights - 0.5) * 2; });
+  return EN.buildCtx({ ids: ids, ratings: Rm, traits: tr, adj: drawAdj(ids), prevTeams: prev, synergy: syn, settings: S.settings, k: k });
+}
+function certainty(ids) {
+  var miss = ids.reduce(function (z, i) { return z + missing(i).length; }, 0), tot = ids.length * 5, r = tot ? miss / tot : 0;
+  return { miss: miss, who: ids.filter(isPartial), level: miss === 0 ? 'גבוהה' : r <= 0.15 ? 'בינונית' : 'נמוכה' };
+}
+function drawText(ev, teams, colors) {
+  var h = '⚽ הרכבים לערב ' + dname(ev.date) + ' ' + fdate(ev.date).slice(0, 5) + (ev.time ? ' ' + ev.time : '') + (ev.place ? ' · ' + ev.place : '') + '\n';
+  teams.forEach(function (t, i) { h += '\n' + tdot(colors[i]) + ' ' + colors[i] + ': ' + t.map(pn).join(', '); });
+  return h;
+}
+function vDraw() {
+  var D = U.draw, ups = sortEv(S.evenings.filter(function (e) { return e.status === 'upcoming'; })), h = '';
+  if (!ups.length) return card('', '<p class="muted">אין משחק קרוב. קבע משחק כדי להגריל קבוצות.</p><button class="btn block" data-act="newEv">קבע משחק חדש</button>');
+  var ev = evOf(D.evId); if (!ev || ev.status !== 'upcoming') { ev = ups[0]; D.evId = ev.id; D.sel = null; D.res = null; }
+  if (ups.length > 1) h += '<div class="seg">' + ups.map(function (e) { return '<button class="' + (e.id === ev.id ? 'on' : '') + '" data-act="drawEv" data-ev="' + e.id + '">' + fdate(e.date).slice(0, 5) + '</button>'; }).join('') + '</div>';
+  var act = S.players.filter(function (p) { return p.active; });
+  if (!D.sel) { D.sel = {}; act.forEach(function (p) { if (ev.attendance[p.id] === 'yes') D.sel[p.id] = 1; }); }
+  var ids = act.filter(function (p) { return D.sel[p.id]; }).map(function (p) { return p.id; });
+  h += '<div class="card"><h2>' + ic('users') + 'משתתפים בהגרלה (' + ids.length + ')</h2><div class="row wrap" style="margin-bottom:8px"><button class="btn sec sm" data-act="selYes">המאשרים</button><button class="btn sec sm" data-act="selAll">כולם</button><button class="btn sec sm" data-act="selNone">נקה</button></div><button class="btn block" style="margin-bottom:10px" data-act="pasteOpen">הדבקת רשימת משתתפים</button>' + act.map(function (p) { return '<button class="chipbtn ' + (D.sel[p.id] ? 'on' : '') + '" data-act="selP" data-id="' + p.id + '">' + esc(p.name) + (isPartial(p.id) ? ' 🟡' : '') + '</button>'; }).join('') + '</div>';
+  h += '<div class="card"><div class="row sp"><b>מספר קבוצות</b><div class="step"><button data-act="kk" data-d="-1">−</button><b>' + D.k + '</b><button class="p" data-act="kk" data-d="1">+</button></div></div><button class="btn block" style="margin-top:12px" data-act="doDraw"' + (ids.length < D.k || D.busy ? ' disabled' : '') + '>' + (D.busy ? 'מחשב את כל החלוקות…' : D.res ? 'הגרלה חוזרת' : 'הגרל קבוצות') + '</button>' + (S.me.role === 'admin' ? '<button class="btn sec block" style="margin-top:8px" data-act="setOpen">הגדרות איזון והעדפות סגנון</button>' : '') + '</div>';
+  if (D.res) h += drawResult(ev);
+  return h;
+}
+function teamExplain(teams, ti, Rm) {
+  var avg = function (ids, k) { return ids.reduce(function (s, id) { return s + Rm[id][k]; }, 0) / ids.length; };
+  var others = teams.filter(function (_, i) { return i !== ti; }), d = C.MKEYS.map(function (k) { return { k: k, v: avg(teams[ti], k) - others.reduce(function (s, o) { return s + avg(o, k); }, 0) / others.length }; }).sort(function (a, b) { return b.v - a.v; });
+  var strong = d.filter(function (x) { return x.v >= 0.2; }).slice(0, 2), weak = d.filter(function (x) { return x.v <= -0.2; }).slice(-2).reverse(), t = teams[ti];
+  var n5 = t.filter(function (i) { return Rm[i].general === 5; }).length, n4 = t.filter(function (i) { return Rm[i].general === 4; }).length;
+  var txt = !strong.length && !weak.length ? 'מאוזנת ביחס לשאר הקבוצות בכל המדדים.' : (strong.length ? 'חזקה יחסית ב' + strong.map(function (x) { return mname(x.k); }).join(' וב') : '') + (strong.length && weak.length ? ', ' : '') + (weak.length ? 'חלשה יחסית ב' + weak.map(function (x) { return mname(x.k); }).join(' וב') : '') + '.';
+  return esc(txt + ' ' + (n5 ? 'כוללת שחקן בדירוג 5' : 'ללא שחקן בדירוג 5') + (n4 ? ' ושחקן בדירוג 4.' : ' וללא שחקן בדירוג 4.'));
+}
+function fx(n) { return (Math.round(n * 10) / 10).toFixed(1); }
+function constraintRows(ctx, E, T) {
+  var rows = [], D = U.draw;
+  var v5 = [], v4 = [];
+  T.forEach(function (t, ti) { var c5 = t.filter(function (i) { return ctx.lvl[ctx.pidx[i]] === 5; }).length, c4 = t.filter(function (i) { return ctx.lvl[ctx.pidx[i]] === 4; }).length; if (c5 > 1) v5.push(D.colors[ti]); if (c4 > 1) v4.push(D.colors[ti]); });
+  rows.push({ ok: !v5.length, hard: true, t: 'עד שחקן אחד בדירוג 5 בכל קבוצה' + (v5.length ? ' (חריגה: ' + v5.join(', ') + ')' : '') });
+  rows.push({ ok: !v4.length, hard: true, t: 'עד שחקן אחד בדירוג 4 בכל קבוצה' + (v4.length ? ' (חריגה: ' + v4.join(', ') + ')' : '') });
+  rows.push({ ok: !E.sizeViol, hard: true, t: 'גודל הקבוצות שווה ככל האפשר' });
+  ctx.styles.forEach(function (st) { var n = E.pen[st.id] || 0; rows.push({ ok: n === 0, hard: st.mode === 'hard', t: st.label + (n ? ' (לא התקיים ' + n + ' פעמים)' : ''), id: st.id }); });
+  return rows;
+}
+function drawResult(ev) {
+  var D = U.draw, res = D.res, ctx = res.ctx, T = res.teams, h = '', eng = res.eng;
+  var E = EN.evaluate(ctx, T), best = eng ? eng.eval : null, n = [].concat.apply([], T).length, cert = certainty([].concat.apply([], T));
+  if (D.note) h += '<div class="warn">' + D.note + '</div>';
+  // שקיפות החיפוש
+  var tr = '';
+  if (eng) {
+    tr += eng.method === 'exhaustive'
+      ? '<div class="frow"><span>סוג החיפוש</span><b>חיפוש מלא</b></div><div class="small muted">נבדקו כל ' + eng.leaves.toLocaleString('he-IL') + ' החלוקות האפשריות (ללא הבחנה בצבעים). ' + eng.legal.toLocaleString('he-IL') + ' מהן עומדות בכל המגבלות הקשיחות. זמן: ' + eng.ms + ' מ"ש.</div>'
+      : '<div class="frow"><span>סוג החיפוש</span><b>חיפוש חלקי</b></div><div class="small muted">מספר החלוקות האפשריות גדול (כ-' + eng.estPartitions.toExponential(1).replace('e+', '×10^') + '), ולכן הופעל חיפוש עם מגבלת זמן (' + eng.leaves.toLocaleString('he-IL') + ' בדיקות). לא הוכחה אופטימליות מוחלטת, וההרכב הוא הטוב ביותר שנמצא.</div>';
+    if (best) {
+      var dg = E.gapPts - best.gapPts, same = E.cost <= best.cost + 1e-9;
+      tr += '<div class="small" style="margin-top:6px">' + (same ? (eng.infeasible ? (eng.method === 'exhaustive' ? 'מבין כל החלוקות שנבדקו, זו החלוקה עם החריגה המינימלית מהמגבלות ואחריה האיזון הטוב ביותר (הוכח בחיפוש מלא).' : 'זו החלוקה עם החריגה הקטנה ביותר והאיזון הטוב ביותר שנמצאו בחיפוש (ללא הוכחת אופטימליות).') : eng.method === 'exhaustive' ? 'רמת האיזון: הטובה ביותר שקיימת. אין חלוקה חוקית עם איזון טוב יותר (הוכח בחיפוש מלא).' : 'רמת האיזון: הטובה ביותר שנמצאה בחיפוש (ללא הוכחת אופטימליות).') : 'רמת האיזון: פחות מאוזן מהפתרון הטוב ביותר שנמצא. הפער בציון הכוח ' + fx(E.gapPts) + ' לעומת ' + fx(best.gapPts) + (dg > 0.05 ? ' (מעט פחות מאוזן)' : ', והפרש האיזון קטן') + '.') + '</div>';
+    }
+  } else tr += '<div class="small muted">ההרכב שונה ידנית אחרי ההגרלה, ולכן אין השוואה לפתרון האופטימלי. אפשר להריץ אופטימיזציה מחדש לכולם.</div>';
+  tr += '<div class="small" style="margin-top:6px">רמת ודאות לגבי האיזון: <b>' + cert.level + '</b>' + (cert.miss ? '. חסרים ' + cert.miss + ' מדדים אצל ' + cert.who.map(function (i) { return esc(pn(i)); }).join(', ') + ' והם הוחלפו זמנית בדירוג הכללי (🟡). ' + cert.who.map(function (i) { return '<button class="chipbtn" data-act="cmplOpen" data-id="' + i + '">השלמת ' + esc(pn(i)) + '</button>'; }).join('') : ' (כל המדדים ידועים).') + '</div>';
+  var adjN = [].concat.apply([], T).filter(function (i) { return ctx.adj[ctx.pidx[i]]; }).length;
+  tr += '<div class="small muted" style="margin-top:6px">' + (adjN ? 'בחישוב נלקחו בחשבון גם ביצועי ' + adjN + ' שחקנים ב-5 הערבים האחרונים (התאמה קטנה, עד ±3 נקודות לשחקן, רק למי ששיחק 3 ערבים או יותר). הדירוג הרשמי לא משתנה.' : 'עדיין אין מספיק נתוני ביצועים לשילוב בחישוב (נדרשים 3 ערבים לשחקן). האיזון מבוסס על הדירוגים בלבד.') + '</div>';
+  if (eng && eng.infeasible) h += '<div class="warn err">לא קיימת חלוקה שעומדת בכל המגבלות הקשיחות (נבדקו ' + eng.leaves.toLocaleString('he-IL') + ' חלוקות). מוצגת החלוקה הקרובה ביותר, והחריגה מסומנת. אין שינוי אוטומטי בדירוגים. שמירה אפשרית רק באישור מפורש שלך.</div>';
+  h += card('שקיפות ההגרלה', tr, 'chart');
+  // השוואת מצב לפני ואחרי: החלפה ידנית או ביטול השתתפות, ממתינים לאישור
+  if (D.pend) h += pendHtml();
+  var sc = E.scores;
+  h += '<div class="card"><div class="frow"><span>פער בין הקבוצה החזקה לחלשה</span><b>' + fx(E.gapPts) + ' מתוך 100</b></div>' + (D.swap ? '<div class="small" style="margin-top:6px">ההחלפה האחרונה: הפער ' + (D.swap.g1 < D.swap.g0 - 0.05 ? 'הצטמצם' : D.swap.g1 > D.swap.g0 + 0.05 ? 'גדל' : 'כמעט לא השתנה') + ' (' + fx(D.swap.g0) + ' ← ' + fx(D.swap.g1) + ').</div>' : '') + '</div>';
+  var rows = constraintRows(ctx, E, T);
+  h += card('מגבלות והעדפות', rows.map(function (r) { return '<div class="frow"><span>' + (r.ok ? '✅' : (r.hard ? '❌' : '⚠️')) + ' ' + esc(r.t) + '</span><span class="small muted">' + (r.hard ? 'קשיחה' : 'גמישה') + '</span></div>'; }).join(''), 'list');
+  T.forEach(function (t, ti) {
+    h += '<div class="team"><div class="th" style="background:' + tcol(D.colors[ti]) + '">' + jersey() + '<span class="grow">' + D.colors[ti] + '</span><span class="small">כוח ' + fx(sc[ti]) + '/100 · ' + t.length + ' שחקנים</span></div><div class="tb">' + t.map(function (i) { return '<div class="tp ' + (D.pick && D.pick.t === ti && D.pick.id === i ? 'sel' : '') + '" data-act="pick" data-t="' + ti + '" data-id="' + i + '" style="cursor:pointer">' + avatar(pl(i)) + '<span class="grow" style="font-weight:700">' + esc(pn(i)) + (isPartial(i) ? ' 🟡' : '') + '</span>' + stars(R(i).general) + '<button class="chipbtn" style="margin-inline-start:8px" data-act="dropP" data-t="' + ti + '" data-id="' + i + '" aria-label="ביטול השתתפות">✕</button></div>'; }).join('') + '<div class="small muted" style="padding:8px 0 2px">' + teamExplain(T, ti, Object.assign({}, (function () { var o = {}; S.players.forEach(function (p) { o[p.id] = R(p.id); }); return o; })())) + '</div></div></div>';
+  });
+  h += '<div class="small muted center" style="margin:-4px 0 10px">להחלפה ידנית: לחץ על שחקן ואז על שחקן בקבוצה אחרת. ✕ מבטל השתתפות. כל שינוי מוצג לפני ואחרי ונשמר רק באישורך.</div>';
+  // חלופות
+  if (eng && eng.alts && eng.alts.length > 1) {
+    h += card('חלופות להחלטתך', eng.alts.map(function (a, i) {
+      var cur = EN.keyOf(a.teams) === EN.keyOf(T), dg = a.ev.gapPts - eng.eval.gapPts, di = a.ev.imb - eng.eval.imb, eq = dg < 0.13 && di < 0.2;
+      return '<div style="padding:8px 0;border-bottom:1px solid var(--bd)"><div class="row sp"><b>' + esc(a.title) + '</b>' + (cur ? '<span class="small">מוצגת עכשיו</span>' : '<button class="chipbtn" data-act="altPick" data-i="' + i + '">בחירה</button>') + '</div><div class="small muted">פער כוח ' + fx(a.ev.gapPts) + ' · אי-איזון מדדים ' + fx(a.ev.imb) + (a.ev.soft ? ' · קנס סגנון ' + a.ev.soft : '') + '</div>' + (i ? '<div class="small">' + (eq ? 'איזון דומה לטובה ביותר' : 'פחות מאוזנת: פער כוח גבוה ב-' + fx(Math.max(0, dg)) + ' נקודות מהחלופה הטובה ביותר') + '.</div>' : '<div class="small">נקודת הייחוס להשוואה.</div>') + '</div>';
+    }).join(''), 'list');
+  }
+  // השוואת כוחות
+  var cm = '<div class="legend">' + T.map(function (t, i) { return '<span><span class="dot" style="background:' + tcol(D.colors[i]) + '"></span> ' + D.colors[i] + '</span>'; }).join('') + '</div>';
+  C.METRICS.forEach(function (m, mi) { var j = EN.MK.indexOf(m[0]); cm += '<div class="cmp"><div class="lab">' + m[1] + '</div>' + T.map(function (t, i) { var av = E.means[i][j]; return '<div class="b"><div class="bar"><i style="width:' + (av * 20) + '%;background:' + tcol(D.colors[i]) + '"></i></div><span>' + av.toFixed(1) + '</span></div>'; }).join('') + '</div>'; });
+  cm = cm.replace('</div>', '</div>' + '<div class="cmp"><div class="lab">ציון כוח כולל (מתוך 100)</div>' + T.map(function (t, i) { return '<div class="b"><div class="bar"><i style="width:' + sc[i] + '%;background:' + tcol(D.colors[i]) + '"></i></div><span>' + fx(sc[i]) + '</span></div>'; }).join('') + '</div>');
+  h += card('השוואת כוחות (ממוצע לשחקן)', cm, 'chart');
+  h += '<div class="grid2"><button class="btn sec" data-act="reColors">הגרלת צבעים מחדש</button><button class="btn sec" data-act="doShuffle">ערבוב חוזר (הרכב שונה)</button></div><div class="grid2" style="margin-top:8px"><button class="btn sec" data-act="doDraw">אופטימיזציה מחדש לכולם</button>' + (D.flex ? '<button class="btn sec" data-act="flexOff">חזרה לאופטימלי בלבד</button>' : '<button class="btn sec" data-act="flexOn">אישור חלוקה קרובה לאופטימלית</button>') + '</div><div class="grid2" style="margin-top:8px"><button class="btn sec" data-act="copyDraw">העתקה</button><button class="btn sec" data-act="shareDraw">שיתוף בוואטסאפ</button></div><div class="grid2" style="margin-top:8px"><button class="btn" data-act="saveDraw">שמירת ההרכבים</button><span></span></div><div class="small muted center" style="margin-top:8px">בשיתוף לא נחשפים דירוגים.</div>';
+  return h;
+}
+function pendHtml() {
+  var D = U.draw, P = D.pend, ctxA = drawCtx(P.ids, D.k), Eb = EN.evaluate(D.res.ctx, D.res.teams), Ea = EN.evaluate(ctxA, P.teams), h = '';
+  h += '<div class="frow"><span>ציון כוח' + '</span><b class="small">לפני ← אחרי</b></div>';
+  P.teams.forEach(function (t, i) { h += '<div class="frow"><span>' + D.colors[i] + '</span><b>' + fx(Eb.scores[i]) + ' ← ' + fx(Ea.scores[i]) + '</b></div>'; });
+  h += '<div class="frow"><span>פער חזק-חלש</span><b>' + fx(Eb.gapPts) + ' ← ' + fx(Ea.gapPts) + '</b></div><div class="frow"><span>אי-איזון מדדים</span><b>' + fx(Eb.imb) + ' ← ' + fx(Ea.imb) + '</b></div>';
+  var w = [];
+  if (Ea.hv45 > Eb.hv45) w.push('ההחלפה מפרה את מגבלת שחקן אחד בדירוג 5 / אחד בדירוג 4 בקבוצה');
+  if (Ea.sizeViol && !Eb.sizeViol) w.push('גודל הקבוצות לא שווה ככל האפשר');
+  if (Ea.hvStyle > Eb.hvStyle) w.push('העדפה קשיחה שהוגדרה אינה מתקיימת');
+  if (Ea.soft > Eb.soft) w.push('קנס ההעדפות הגמישות עולה (' + Eb.soft + ' ← ' + Ea.soft + ')');
+  h += w.map(function (x) { return '<div class="warn err">' + x + '</div>'; }).join('');
+  h += (Ea.cost < Eb.cost ? '<div class="small" style="margin-top:6px">השינוי משפר את האיזון.</div>' : Ea.cost > Eb.cost ? '<div class="small" style="margin-top:6px">השינוי מקטין את האיזון.</div>' : '');
+  if (P.sugg) h += '<div class="small" style="margin-top:8px"><b>החלפה מינימלית מוצעת:</b> ' + esc(pn(P.sugg.a)) + ' ↔ ' + esc(pn(P.sugg.b)) + ': הפער ' + fx(Ea.gapPts) + ' ← ' + fx(P.sugg.ev.gapPts) + '. <button class="chipbtn" data-act="pendSuggApply">החלה</button></div>';
+  else if (P.suggTried) h += '<div class="small muted" style="margin-top:8px">לא נמצאה החלפה בודדת שמשפרת את האיזון.</div>';
+  h += '<div class="grid2" style="margin-top:10px"><button class="btn" data-act="pendOk">אישור השינוי</button><button class="btn sec" data-act="pendNo">ביטול</button></div><div class="grid2" style="margin-top:8px"><button class="btn sec" data-act="pendSugg">הצעת החלפה מינימלית</button><button class="btn sec" data-act="doDraw">אופטימיזציה מחדש לכולם</button></div>';
+  return card(P.title, h, 'alert');
+}
+
+/* ---------- סטטיסטיקה ---------- */
+function leaders(arr, key, min) { var mx = 0; arr.forEach(function (x) { if (x[key] > mx) mx = x[key]; }); return mx >= (min || 1) ? { v: mx, who: arr.filter(function (x) { return x[key] === mx; }) } : null; }
+function titleRow(t, l, unit) { return '<div class="frow"><span>' + t + '</span><span>' + (l ? l.who.map(function (x) { return esc(x.name); }).join(', ') + ' <b>(' + l.v + (unit ? ' ' + unit : '') + ')</b>' : '<span class="muted small">אין עדיין</span>') + '</span></div>'; }
+// תארים והישגים: מחושבים רק מנתונים שנרשמו בפועל, ובתיקו מוצגים כולם
+function vTitles() {
+  var arr = Object.keys(ST.players).map(function (k) { return ST.players[k]; }).filter(function (x) { return x.nights > 0; }), h = '';
+  var played = sortEv(S.evenings.filter(function (e) { return e.status === 'played' && e.teams.length; }), true), ev = played[0];
+  if (!ev) return card('', '<p class="muted">התארים יופיעו אחרי ערב אחד שהסתיים.</p>');
+  var wk = ev.teams.reduce(function (o, t) { t.pids.forEach(function (i) { var st = ev.stats[i] || {}; o.push({ name: pn(i), g: st.goals || 0, a: st.assists || 0, inv: (st.goals || 0) + (st.assists || 0), wins: t.wins || 0 }); }); return o; }, []);
+  var mc = ev.mvpCounts || C.tally(ev.mvp), mv = Object.keys(mc).map(function (i) { return { name: pn(i), v: mc[i] }; });
+  var bt = 0; ev.teams.forEach(function (t) { if ((t.wins || 0) > bt) bt = t.wins || 0; });
+  h += card('תארי הערב: ' + fdate(ev.date).slice(0, 5), titleRow('מלך השערים', leaders(wk, 'g'), 'שערים') + titleRow('מלך הבישולים', leaders(wk, 'a'), 'בישולים') + titleRow('הכי מעורב (שערים + בישולים)', leaders(wk, 'inv')) + titleRow('השחקן המצטיין (הצבעות)', leaders(mv, 'v', 1), 'הצבעות') + '<div class="frow"><span>קבוצת הערב</span><span>' + (bt > 0 ? ev.teams.filter(function (t) { return (t.wins || 0) === bt; }).map(function (t) { return t.color; }).join(', ') + ' <b>(' + bt + ' ניצחונות)</b>' : '<span class="muted small">לא נרשמו ניצחונות</span>') + '</span></div>', 'trophy');
+  h += card('תארי העונה', titleRow('מלך השערים', leaders(arr, 'goals'), 'שערים') + titleRow('מלך הבישולים', leaders(arr, 'assists'), 'בישולים') + titleRow('הכי מעורב', leaders(arr, 'involvement')) + titleRow('הכי הרבה ניצחונות', leaders(arr, 'wins'), 'ניצחונות') + titleRow('מצטיין העונה (ערבי MVP)', leaders(arr, 'mvpTitles'), 'ערבים') + titleRow('הכי נוכח', leaders(arr, 'nights'), 'ערבים'), 'trophy');
+  var ach = [];
+  arr.forEach(function (x) { if (x.nights >= 3 && x.history.every(function (z) { return true; })) { var streak = 0, best = 0; x.history.forEach(function (z) { if (z.g + z.a > 0) { streak++; best = Math.max(best, streak); } else streak = 0; }); if (best >= 3) ach.push(x.name + ': מעורבות בשער ב-' + best + ' ערבים ברצף'); } if (x.goals >= 10) ach.push(x.name + ': ' + x.goals + ' שערים בעונה'); var hat = x.history.filter(function (z) { return z.g >= 3; }).length; if (hat) ach.push(x.name + ': ' + (hat > 1 ? hat + ' פעמים ' : 'פעם אחת ') + '3 שערים או יותר בערב'); });
+  h += card('הישגים', ach.length ? ach.map(function (t) { return '<div class="frow"><span>🏅 ' + esc(t) + '</span></div>'; }).join('') : '<p class="muted small">הישגים (רצף מעורבות, 3 שערים בערב, 10 שערים בעונה) יופיעו כשיהיו נתונים. לא מוצגים הישגים שלא נרשמו.</p>');
+  return h;
+}
+function vStats() {
+  var tabs = [['goals', 'מלכי שערים'], ['assists', 'מלכי בישולים'], ['wins', 'ניצחונות'], ['pairs', 'שילובים'], ['titles', 'תארים'], ['cmp', 'השוואה']];
+  var h = seg(tabs, U.sub.stats, 'stats'), arr = Object.keys(ST.players).map(function (k) { return ST.players[k]; }).filter(function (x) { return x.nights > 0; });
+  var s = U.sub.stats;
+  if (s === 'goals' || s === 'assists') {
+    var key = s; arr.sort(function (a, b) { return b[key] - a[key] || b.involvement - a.involvement; });
+    var g = '<div class="tbl"><div class="r h" style="grid-template-columns:26px 1fr 52px 52px 52px"><span></span><span>שחקן</span><span class="num">' + (s === 'goals' ? 'שערים' : 'בישולים') + '</span><span class="num">ערבים</span><span class="num">ממוצע</span></div>', rk = 0, pv = null;
+    arr.forEach(function (x, i) { if (x[key] !== pv) rk = i + 1; pv = x[key]; var avg = s === 'goals' ? x.avgGoals : x.avgAssists; g += '<div class="r ' + (rk === 1 && x[key] > 0 ? 'r1' : '') + '" style="grid-template-columns:26px 1fr 52px 52px 52px" data-act="player" data-id="' + x.pid + '"><span class="rank">' + rk + '</span><span class="nmc">' + esc(x.name) + '</span><span class="num hi">' + x[key] + '</span><span class="num">' + x.nights + '</span><span class="num muted">' + avg.toFixed(2) + '</span></div>'; });
+    return h + card(s === 'goals' ? 'טבלת מלכי השערים' : 'טבלת מלכי הבישולים', g + '</div>', 'trophy');
+  }
+  if (s === 'wins') {
+    arr.sort(function (a, b) { return b.wins - a.wins || b.goals - a.goals; });
+    var w = '<div class="tbl"><div class="r h" style="grid-template-columns:22px minmax(0,1fr) 34px 38px 30px 34px 42px"><span></span><span>שחקן</span><span class="num">ערבים</span><span class="num">נצ׳</span><span class="num">הפ׳</span><span class="num">תיקו</span><span class="num">הצלחה</span></div>', rk2 = 0, pv2 = null;
+    arr.forEach(function (x, i) { if (x.wins !== pv2) rk2 = i + 1; pv2 = x.wins; w += '<div class="r ' + (rk2 === 1 ? 'r1' : '') + '" style="grid-template-columns:22px minmax(0,1fr) 34px 38px 30px 34px 42px" data-act="player" data-id="' + x.pid + '"><span class="rank">' + rk2 + '</span><span class="nmc">' + esc(x.name) + '</span><span class="num">' + x.nights + '</span><span class="num hi">' + x.wins + '</span><span class="num muted">' + (x.mNights ? x.losses : '—') + '</span><span class="num muted">' + (x.mNights ? x.draws : '—') + '</span><span class="num muted">' + (x.successPct == null ? '—' : x.successPct + '%') + '</span></div>'; });
+    return h + card('טבלת ניצחונות אישית', w + '</div><p class="small muted">הפסדים, תיקו ואחוז הצלחה מוצגים רק מערבים שבהם נמדדו. "—" פירושו לא נמדד, לא אפס.</p>', 'chart');
+  }
+  if (s === 'titles') return h + vTitles();
+  if (s === 'pairs') {
+    var ps = ST.pairs.slice().sort(function (a, b) { return b.wins - a.wins || b.nights - a.nights; }).slice(0, 25);
+    var pt = ps.map(function (x) { return '<div class="frow"><span>' + esc(pn(x.a)) + ' + ' + esc(pn(x.b)) + '</span><span><b>' + x.wins + '</b> נצ׳ · ' + x.nights + ' ערבים' + (x.mGames >= 5 ? ' · ' + Math.round(100 * x.mWins / x.mGames) + '%' : '') + '</span></div>'; }).join('');
+    var tl = sortEv(S.evenings.filter(function (e) { return e.status === 'played' && e.teams.length; }), true).map(function (ev) { return '<div class="small" style="margin:8px 0"><b>' + fdate(ev.date) + '</b>' + ev.teams.map(function (t) { return '<div><span class="dot" style="background:' + tcol(t.color) + '"></span> ' + t.color + ' (' + (t.wins || 0) + ' נצ׳): ' + t.pids.map(function (i) { return esc(pn(i)); }).join(', ') + '</div>'; }).join('') + '</div>'; }).join('');
+    return h + card('שילובי שחקנים', pt || '<p class="muted">אין עדיין נתונים.</p>', 'users') + card('הרכבי הקבוצות לפי ערב', tl);
+  }
+  var act = S.players.filter(function (p) { return p.active; }), A = U.f.cmpA, B = U.f.cmpB;
+  var opt = function (sel) { return '<option value="">בחר שחקן</option>' + act.map(function (p) { return '<option value="' + p.id + '"' + (p.id === sel ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join(''); };
+  var c = '<div class="grid2"><select data-chg="cmpA">' + opt(A) + '</select><select data-chg="cmpB">' + opt(B) + '</select></div>';
+  if (A && B) {
+    var sa = ST.players[A], sb = ST.players[B], row = function (l, a, b) { return '<div class="frow"><b style="width:70px;text-align:center;color:#4ADE80">' + a + '</b><span class="muted">' + l + '</span><b style="width:70px;text-align:center;color:#60A5FA">' + b + '</b></div>'; };
+    c += radar([{ vals: vals(A), color: '#4ADE80' }, { vals: vals(B), color: '#60A5FA' }]) + '<div class="legend"><span><span class="dot" style="background:#4ADE80"></span> ' + esc(pn(A)) + '</span><span><span class="dot" style="background:#60A5FA"></span> ' + esc(pn(B)) + '</span></div>' + row('דירוג כללי', R(A).general, R(B).general) + row('ערבים', sa.nights, sb.nights) + row('שערים', sa.goals, sb.goals) + row('בישולים', sa.assists, sb.assists) + row('ניצחונות', sa.wins, sb.wins) + row('מעורבות', sa.involvement, sb.involvement) + C.METRICS.map(function (m) { return row(m[1], RAW(A)[m[0]] == null ? '—' : R(A)[m[0]], RAW(B)[m[0]] == null ? '—' : R(B)[m[0]]); }).join('');
+  } else c += '<p class="muted small" style="margin-top:10px">בחר שני שחקנים להשוואה.</p>';
+  return h + card('השוואת שחקנים', c, 'users');
+}
+
+/* ---------- הדבקת רשימת משתתפים ---------- */
+function ntok(x) { return String(x).replace(/['׳"״]/g, '').split(/[\s\-]+/).filter(Boolean); }
+function lev1(a, b) { if (Math.abs(a.length - b.length) > 1) return false; var i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++; if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1); return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1); }
+function parseNames(text) {
+  var out = [];
+  String(text).split(/\r?\n/).forEach(function (line) {
+    line = line.replace(/^\[[^\]]*\]\s*[^:]{0,30}:\s*/, '').replace(/^\d{1,2}[\/.]\d{1,2}[\/.]\d{2,4},?\s*\d{1,2}:\d{2}\s*-\s*[^:]{0,30}:\s*/, '');
+    if (/:\s*$/.test(line) || /רשימ|משתתפ/.test(line)) return;
+    line.split(/[,،]/).forEach(function (part) {
+      var n = part.replace(/^\s*[(\[]?\d{1,2}\s*[.)\]:\-]+\s*/, '').replace(/^\s*[-•*·]\s*/, '').replace(/[^\u0590-\u05FFa-zA-Z'׳"״\- ]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (n && ntok(n).length <= 4) out.push(n);
+    });
+  });
+  return out;
+}
+function matchName(raw) {
+  var it = ntok(raw), full = [], sub = [], fz = [];
+  S.players.forEach(function (p) {
+    var pt = ntok(p.name);
+    if (pt.join(' ') === it.join(' ')) { full.push(p.id); return; }
+    var sh = pt.length <= it.length ? pt : it, lo = pt.length <= it.length ? it : pt;
+    if (sh.every(function (t) { return lo.some(function (u) { return u === t || (t.length >= 3 && (u.indexOf(t) === 0 || t.indexOf(u) === 0) && u.length >= 3); }); })) sub.push(p.id);
+    else if (it[0].length >= 4 && pt[0].length >= 4 && lev1(it[0], pt[0])) fz.push(p.id);
+  });
+  if (full.length === 1) return { pid: full[0], status: 'ok', cands: [] };
+  if (sub.length === 1) return { pid: sub[0], status: 'ok', cands: [] };
+  var c = sub.concat(fz); return c.length ? { pid: null, status: 'amb', cands: c } : { pid: null, status: 'new', cands: [] };
+}
+function pasteState() {
+  var seen = {}, ok = 0, un = 0, part = 0;
+  U.paste.rows.forEach(function (r) { r.dup = false; if (r.status === 'skip') return; if (!r.pid) { un++; return; } if (seen[r.pid]) { r.dup = true; return; } seen[r.pid] = 1; ok++; if (isPartial(r.pid)) part++; });
+  return { ok: ok, un: un, part: part, ids: Object.keys(seen) };
+}
+function pasteHtml() {
+  var P = U.paste;
+  if (!P.rows) return '<p class="small muted">הדבק את הרשימה מוואטסאפ: אפשר ממוספרת או בשורות נפרדות. אפשר לכלול שמות מקוצרים.</p><textarea id="pst_text" style="min-height:220px" placeholder="1. אלירן\n2. אביב\n3. שי">' + esc(P.text) + '</textarea><button class="btn block" style="margin-top:12px" data-act="pasteParse">זיהוי שחקנים</button>';
+  var st = pasteState(), h = '<p class="small muted">🟢 מוכר, הדירוג נטען מהמאגר · 🟡 חסרים מדדים · 🔴 שחקן חדש · ⚪ יש לבחור</p>';
+  P.rows.forEach(function (r, i) {
+    var dot = r.status === 'skip' ? '✖' : r.dup ? '↩' : !r.pid ? (r.status === 'amb' ? '⚪' : '🔴') : isPartial(r.pid) ? '🟡' : '🟢';
+    var opts = '<option value="">בחר שחקן</option>' + (r.cands.length ? '<optgroup label="התאמות אפשריות">' + r.cands.map(function (c) { return '<option value="' + c + '"' + (r.pid === c ? ' selected' : '') + '>' + esc(pn(c)) + '</option>'; }).join('') + '</optgroup>' : '') + '<optgroup label="כל השחקנים">' + S.players.filter(function (p) { return p.active || p.id === r.pid; }).map(function (p) { return '<option value="' + p.id + '"' + (r.pid === p.id ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('') + '</optgroup><option value="__new"' + (r.status === 'new' && !r.pid ? ' selected' : '') + '>שחקן חדש</option><option value="__skip"' + (r.status === 'skip' ? ' selected' : '') + '>הסרה מהרשימה</option>';
+    var note = r.status === 'skip' ? 'הוסר מהרשימה' : r.dup ? 'כפילות: תיספר פעם אחת' : !r.pid ? (r.status === 'amb' ? 'זיהוי לא ודאי, בחר את השחקן' : 'לא נמצא במאגר') : isPartial(r.pid) ? 'חסרים: ' + missing(r.pid).map(mname).join(', ') : 'דירוג נטען מהמאגר';
+    h += '<div style="padding:8px 0;border-bottom:1px solid var(--bd)"><div class="row sp"><b>' + dot + ' ' + esc(r.raw) + (r.pid ? ' ← ' + esc(pn(r.pid)) : '') + '</b></div><div class="small muted" style="margin:2px 0 6px">' + note + '</div><select data-pst="' + i + '" style="width:100%">' + opts + '</select>' +
+      (r.pid && !r.dup && isPartial(r.pid) && r.status !== 'skip' ? '<button class="btn sec sm block" style="margin-top:6px" data-act="cmplOpen" data-id="' + r.pid + '" data-back="paste">השלמת מדדים חסרים</button>' : '') +
+      (!r.pid && r.status === 'new' ? '<button class="btn sm block" style="margin-top:6px" data-act="newpOpen" data-i="' + i + '">פתיחת כרטיס שחקן חדש</button>' : '') + '</div>';
+  });
+  h += '<div class="small" style="margin:10px 0">' + st.ok + ' משתתפים מאושרים' + (st.part ? ', מהם ' + st.part + ' עם דירוג חלקי (האיזון יהיה משוער)' : '') + (st.un ? '. נותרו ' + st.un + ' שורות לא מסודרות' : '') + '.</div><div class="grid2"><button class="btn sec" data-act="pasteBack">עריכת הטקסט</button><button class="btn" data-act="pasteApply"' + (st.un || !st.ok ? ' disabled' : '') + '>אישור והעברה להגרלה</button></div>';
+  return h;
+}
+
+/* ---------- אזור אישי / ניהול ---------- */
+function starForm(m, keys) {
+  return C.METRICS.filter(function (x) { return !keys || keys.indexOf(x[0]) >= 0; }).map(function (x) { return '<div class="frow"><span>' + x[1] + '</span><div class="starin" data-k="' + x[0] + '">' + [1, 2, 3, 4, 5].map(function (v) { return '<button type="button" class="' + (m[x[0]] >= v ? 'on' : '') + '" data-act="star" data-k="' + x[0] + '" data-v="' + v + '">★</button>'; }).join('') + '</div></div>'; }).join('');
+}
+function emptyM(v) { var o = {}; C.MKEYS.forEach(function (k) { o[k] = v || 0; }); return o; }
+function mySub(target) { var a = (S.mySubmissions || []).filter(function (s) { return s.target === target; })[0]; return a ? a.metrics : null; }
+function vMe() { return isAdmin() ? vAdmin() : vPlayerMe(); }
+function vPlayerMe() {
+  var me = S.me.pid, p = pl(me), h = '', ev = nextEv();
+  h += '<div class="card"><div class="row">' + avatar(p, 1) + '<div class="grow"><div style="font-size:20px;font-weight:800">' + esc(p.name) + '</div>' + stars(R(me).general) + '</div></div><button class="btn sec block" style="margin-top:12px" data-act="player" data-id="' + me + '">הסטטיסטיקה והיכולות שלי</button></div>';
+  if (ev) h += card('אישור הגעה: ' + fdate(ev.date), '<div class="row"><button class="btn grow ' + (ev.attendance[me] === 'yes' ? '' : 'sec') + '" data-act="rsvp" data-ev="' + ev.id + '" data-s="yes">אני מגיע</button><button class="btn grow ' + (ev.attendance[me] === 'no' ? 'danger' : 'sec') + '" data-act="rsvp" data-ev="' + ev.id + '" data-s="no">לא מגיע</button></div>', 'cal');
+  var pe = sortEv(S.evenings.filter(function (e) { return e.status === 'played' && C.participants(e).indexOf(me) >= 0; }), true)[0];
+  if (pe) h += card('השחקן המצטיין של ' + fdate(pe.date), '<p class="small muted">בחירה אחת לערב. אפשר לשנות.</p>' + C.participants(pe).filter(function (i) { return i !== me; }).map(function (i) { return '<button class="chipbtn ' + (pe.myVote === i ? 'on' : '') + '" data-act="mvp" data-ev="' + pe.id + '" data-id="' + i + '">' + esc(pn(i)) + '</button>'; }).join(''), 'trophy');
+  if (!U.f.m) { U.f.m = mySub(me) || emptyM(0); U.f.target = me; }
+  var others = S.players.filter(function (x) { return x.active; });
+  h += card('הערכה: ' + (U.f.target === me ? 'עצמית' : esc(pn(U.f.target))), '<div class="row wrap" style="margin-bottom:8px"><button class="chipbtn ' + (U.f.target === me ? 'on' : '') + '" data-act="rateT" data-id="' + me + '">אני</button>' + others.filter(function (x) { return x.id !== me; }).map(function (x) { return '<button class="chipbtn ' + (U.f.target === x.id ? 'on' : '') + '" data-act="rateT" data-id="' + x.id + '">' + esc(x.name) + (mySub(x.id) ? ' ✓' : '') + '</button>'; }).join('') + '</div><p class="small muted">דרג כל מדד בכוכבים. ההערכה נשלחת למנהל ואינה משנה את הדירוג הרשמי.</p>' + starForm(U.f.m) + '<button class="btn block" style="margin-top:12px" data-act="sendRating">שליחת הערכה</button>', 'user');
+  h += '<button class="btn sec block" data-act="logout">יציאה / החלפת משתמש</button>';
+  return h;
+}
+function vAdmin() {
+  var tabs = [['players', 'שחקנים'], ['sugg', 'הצעות דירוג' + (S.suggestions.length ? ' (' + S.suggestions.length + ')' : '')], ['subs', 'שאלונים (' + S.submissions.length + ')'], ['backup', 'גיבוי']], h = seg(tabs, U.sub.admin, 'admin');
+  if (U.sub.admin === 'players') {
+    h += '<div class="card">' + S.players.map(function (p) { return '<div class="pl" style="' + (p.active ? '' : 'opacity:.5') + '">' + '<div class="grow" data-act="player" data-id="' + p.id + '"><div class="nm">' + esc(p.name) + (isPartial(p.id) ? ' 🟡' : '') + '</div>' + stars(R(p.id).general) + '</div><button class="btn sec sm" data-act="rateAdmin" data-id="' + p.id + '">דירוג</button><button class="btn sec sm" data-act="link" data-id="' + p.id + '">קישור</button></div>'; }).join('') + '</div><button class="btn block" data-act="addPlayer">הוספת שחקן</button>';
+    h += card('קישור מנהל', '<p class="small muted">הקישור שלך. לא לשתף.</p><button class="btn sec block" data-act="adminLink">העתקת קישור מנהל</button>');
+  } else if (U.sub.admin === 'sugg') {
+    h += S.suggestions.length ? S.suggestions.map(function (x) { var m = C.METRICS.filter(function (z) { return z[0] === x.metric; })[0][1]; return '<div class="card"><b>' + esc(pn(x.pid)) + '</b> · ' + m + ': ' + x.current + ' ← <span style="color:var(--accent);font-weight:800">' + x.suggested + '</span><div class="small muted" style="margin:6px 0">' + x.why.map(esc).join(' · ') + ' · ממוצע משוקלל ' + x.blended + '</div><details class="small muted" style="margin:0 0 8px"><summary>נתונים, נוסחה וודאות · ' + ({ high: 'ודאות גבוהה', medium: 'ודאות בינונית', low: 'ודאות נמוכה' }[x.certainty] || '') + '</summary>' + (x.inputs || []).map(function (q) { return '<div>' + esc(q.label) + ': ' + q.value + ' (משקל ' + Math.round(q.weight * 100) + '%' + (q.n ? ', ' + q.n + ' מדידות' : '') + ')</div>'; }).join('') + '<div style="margin-top:4px">' + esc(x.formula || '') + '</div>' + (x.sample ? '<div>מדגם: ' + x.sample.peerRaters + ' חברים ב-' + x.sample.peerEvenings + ' ערבים · ' + x.sample.nights + ' ערבי נתונים · הערכת מנהל: ' + (x.sample.adminAssessments ? 'יש' : 'אין') + '</div>' : '') + '<div>הדירוג הרשמי ישתנה רק באישור שלך.</div></details><div class="row"><button class="btn grow" data-act="applySugg" data-i="' + S.suggestions.indexOf(x) + '">אישור</button><button class="btn sec grow" data-act="dismissSugg" data-i="' + S.suggestions.indexOf(x) + '">דחייה</button></div></div>'; }).join('') : card('', '<p class="muted">אין הצעות כרגע. הצעה נבנית רק מנתונים מצטברים: לפחות שלוש הערכות של חברים, הערכת מנהל, או שלושה ערבי משחק. שינוי לא נקבע על סמך ערב אחד, ושחקן לא יורד בדירוג בגלל שלא כבש.</p>');
+  } else if (U.sub.admin === 'subs') {
+    h += card('', S.submissions.length ? S.submissions.slice().reverse().map(function (s) { var who = s.rater === 'admin' ? 'מנהל' : pn(s.rater); return '<div style="padding:8px 0;border-bottom:1px solid var(--bd)"><b>' + esc(who) + '</b> ← ' + (s.rater === s.target ? 'הערכה עצמית' : esc(pn(s.target))) + ' <span class="small muted">' + (evOf(s.evening) ? 'ערב ' + fdate(evOf(s.evening).date) : (s.date ? fdate(s.date) : '')) + ' · ' + s.ts.slice(0, 16).replace('T', ' ') + '</span><div class="small">' + C.METRICS.map(function (m) { return m[1] + ' ' + s.metrics[m[0]]; }).join(' · ') + '</div></div>'; }).join('') : '<p class="muted">עדיין לא התקבלו שאלונים.</p>');
+  } else {
+    h += card('גיבוי ושחזור', '<button class="btn block" data-act="backup">הורדת גיבוי (JSON)</button><label class="f">שחזור מקובץ גיבוי (מחליף את כל הנתונים)</label><input type="file" id="restoreFile" accept=".json"><button class="btn danger block" style="margin-top:10px" data-act="restore">שחזור</button>');
+  }
+  h += '<button class="btn sec block" style="margin-top:12px" data-act="logout">יציאה / החלפת משתמש</button>';
+  return h;
+}
+
+/* ---------- חלונות ---------- */
+function modal(title, body) { return '<div class="modal" data-act="mbg"><div class="box"><div class="hd"><h3>' + title + '</h3><button class="x" data-act="close">×</button></div>' + body + '</div></div>'; }
+function modalHtml() {
+  var M = U.modal; if (!M) return '';
+  if (M.t === 'player') return modal('כרטיס שחקן', playerModal(M.id));
+  if (M.t === 'ev') { var e = M.id ? evOf(M.id) : { date: '', time: '', place: '', note: '' }; return modal(M.id ? 'עריכת משחק' : 'משחק חדש', '<label class="f">תאריך</label><input type="date" id="f_date" value="' + e.date + '"><label class="f">שעה</label><input type="time" id="f_time" value="' + esc(e.time) + '"><label class="f">מקום</label><input type="text" id="f_place" value="' + esc(e.place) + '"><label class="f">הערה</label><input type="text" id="f_note" value="' + esc(e.note) + '"><button class="btn block" style="margin-top:14px" data-act="saveEv">שמירה</button>'); }
+  if (M.t === 'evlog') { var le = evOf(M.id), evs = (le.events || []).slice().reverse();
+    return modal('יומן אירועים', '<p class="small muted">כל שער, בישול ותוצאה נרשמו כאירוע עם מזהה. אפשר לבטל או לשחזר כל אירוע, או להעביר שער/בישול לשחקן אחר. הסיכומים מחושבים מהאירועים, ולכן אין ספירה כפולה.</p>' +
+      (evs.length ? evs.map(function (a) { var what = a.kind === 'stat' ? esc(pn(a.pid)) + ' · ' + (a.field === 'goals' ? 'שער' : 'בישול') + ' ' + (a.delta < 0 ? '(−1)' : '(+1)') : esc((le.teams[a.team] || {}).color || '') + ' · ' + { wins: 'ניצחון', losses: 'הפסד', draws: 'תיקו' }[a.field] + ' ' + (a.delta < 0 ? '(−1)' : '(+1)');
+        return '<div class="frow" style="align-items:flex-start;gap:6px"><div class="grow" style="' + (a.undone ? 'text-decoration:line-through;opacity:.55' : '') + '"><div>' + what + '</div><div class="small muted">#' + a.id + ' · ' + esc((a.ts || '').slice(11, 16)) + (a.correctedFrom ? ' · תיקון של #' + a.correctedFrom : '') + (a.correctedBy ? ' · הועבר ב-#' + a.correctedBy : '') + (a.undone ? ' · מבוטל' : '') + '</div></div>' +
+          '<button class="btn sec sm" data-act="evUndo" data-ev="' + le.id + '" data-id="' + a.id + '" data-u="' + (a.undone ? 0 : 1) + '">' + (a.undone ? 'שחזר' : 'בטל') + '</button>' + (a.kind === 'stat' && !a.undone ? '<button class="btn sec sm" data-act="evFix" data-ev="' + le.id + '" data-id="' + a.id + '">העבר</button>' : '') + '</div>'; }).join('') : '<p class="muted">עדיין לא נרשמו אירועים.</p>') +
+      '<div class="row" style="margin-top:10px"><button class="btn sec grow" data-act="evCheck" data-ev="' + le.id + '">בדיקת עקביות</button><button class="btn grow" data-act="close">סגור</button></div>');
+  }
+  if (M.t === 'addPlayer') return modal('שחקן חדש', '<label class="f">שם</label><input type="text" id="f_name"><label class="f">מאפיינים (אופציונלי)</label><input type="text" id="f_traits"><p class="small muted">דירוג הפתיחה נקבע על ידך. ברירת המחדל 3 בכל מדד.</p>' + starForm(U.f.m) + '<button class="btn block" style="margin-top:14px" data-act="saveAdd">הוספה</button>');
+  if (M.t === 'editPlayer') { var p = pl(M.id); return modal('עריכת שחקן', '<label class="f">שם</label><input type="text" id="f_name" value="' + esc(p.name) + '"><label class="f">מאפיינים</label><textarea id="f_traits" style="min-height:90px">' + esc(p.traits || '') + '</textarea><button class="btn block" style="margin-top:14px" data-act="saveEdit" data-id="' + p.id + '">שמירה</button>'); }
+  if (M.t === 'rating') return modal('דירוג: ' + esc(pn(M.id)), '<p class="small muted">שינוי דירוג רשמי נשמר בהיסטוריה עם תאריך ומקור.</p>' + starForm(U.f.m) + '<label class="f">הערה להיסטוריה (אופציונלי)</label><input type="text" id="f_note"><button class="btn block" style="margin-top:14px" data-act="saveRating" data-id="' + M.id + '">עדכון דירוג רשמי</button><button class="btn sec block" style="margin-top:8px" data-act="saveAdminEval" data-id="' + M.id + '">שמירה כהערכת מנהל בלבד</button>');
+  if (M.t === 'link') { var q = pl(M.id), txt = 'שלום ' + q.name + ', הקישור האישי שלך לליגת השכונה: ' + baseUrl() + '?k=' + q.key + '\nהקישור אישי, נא לא להעביר הלאה.'; return modal('קישור אישי: ' + esc(q.name), '<textarea readonly style="min-height:120px">' + esc(txt) + '</textarea><div class="grid2" style="margin-top:10px"><button class="btn sec" data-act="copyTxt" data-t="' + esc(txt) + '">העתקה</button><button class="btn" data-act="waTxt" data-t="' + esc(txt) + '">וואטסאפ</button></div><button class="btn danger block" style="margin-top:10px" data-act="rekey" data-id="' + q.id + '">הנפקת קישור חדש (מבטל את הישן)</button>'); }
+  if (M.t === 'summary') return modal('סיכום הערב', '<div class="row wrap" style="margin-bottom:8px"><button class="chipbtn ' + (U.sum.mode === 'pro' ? 'on' : '') + '" data-act="sumMode" data-m="pro">סיכום מקצועי</button><button class="chipbtn ' + (U.sum.mode === 'hum' ? 'on' : '') + '" data-act="sumMode" data-m="hum">סיכום הומוריסטי</button><button class="chipbtn" data-act="sumMore">יצירת גרסה מצחיקה נוספת</button></div><textarea id="sumtxt" style="min-height:300px">' + esc(M.text) + '</textarea><p class="small muted">אפשר לערוך את הטקסט לפני השיתוף. הסיכום לא כולל דירוגים, הערכות פרטיות או קישורים אישיים, ושום דבר לא נשלח אוטומטית.</p><div class="grid2" style="margin-top:10px"><button class="btn sec" data-act="copySum">העתקה</button><button class="btn" data-act="waSum">שיתוף בוואטסאפ</button><button class="btn sec" data-act="sumImg">תמונה לשיתוף</button></div>');
+  if (M.t === 'bset') {
+    var st = U.f.set, sum = EN.MK.reduce(function (z, k) { return z + Number(st.weights[k] || 0); }, 0), ok = Math.abs(sum - 100) < 1e-6;
+    var bias = EN.colorBias(S.evenings.filter(function (e) { return e.draw && e.draw.strength && e.teams.length === e.draw.strength.length; }).map(function (e) { return { teams: e.teams, strength: e.draw.strength }; }));
+    var bh = bias.length ? bias.map(function (b) { return '<div class="frow"><span>' + esc(b.color) + '</span><span class="small">' + b.n + ' הגרלות' + (b.enough ? ': דירוג חוזק ממוצע ' + b.avg.toFixed(2) + ' (0 = החזקה, 1 = החלשה)' : ': עדיין מעט נתונים למסקנה') + '</span></div>'; }).join('') : '<div class="small muted">עדיין לא נשמרו הרכבים עם נתוני חוזק.</div>';
+    return modal('הגדרות איזון', '<p class="small muted">משקלי המדדים לחישוב ציון הכוח (חייבים להסתכם ב-100%). שינוי כאן משפיע רק על הגרלות עתידיות, ולא על דירוגי השחקנים.</p>' +
+      C.METRICS.map(function (m) { return '<div class="frow"><span>' + m[1] + '</span><input type="number" min="0" max="100" step="1" style="width:80px" data-set="w:' + m[0] + '" value="' + st.weights[m[0]] + '"></div>'; }).join('') +
+      '<div class="frow"><b>סכום</b><b style="color:' + (ok ? 'inherit' : '#e5484d') + '">' + sum + '%' + (ok ? '' : ' (חייב להיות 100)') + '</b></div>' +
+      '<h3 style="margin-top:14px">העדפות סגנון משחק</h3><p class="small muted">כל העדפה יכולה להיות גמישה (שיקול באופטימיזציה) או קשיחה (חריגה מחייבת אישור מפורש).</p>' +
+      st.styles.map(function (x) { return '<div style="padding:6px 0;border-bottom:1px solid var(--bd)"><label class="row" style="gap:8px"><input type="checkbox" data-set="se:' + x.id + '"' + (x.enabled ? ' checked' : '') + '><span class="grow">' + esc(x.label) + '</span></label><div class="row" style="gap:8px;margin-top:4px"><select data-set="sm:' + x.id + '"><option value="soft"' + (x.mode === 'soft' ? ' selected' : '') + '>גמישה</option><option value="hard"' + (x.mode === 'hard' ? ' selected' : '') + '>קשיחה</option></select><span class="small muted">משקל</span><input type="number" min="0" max="10" step="1" style="width:64px" data-set="sw:' + x.id + '" value="' + x.weight + '"></div></div>'; }).join('') +
+      '<h3 style="margin-top:14px">גמישות ביחס לפתרון האופטימלי</h3><select data-set="flex"><option value="0"' + (st.flex ? '' : ' selected') + '>רק חלוקות אופטימליות (ברירת מחדל)</option><option value="1"' + (st.flex ? ' selected' : '') + '>גם חלוקות קרובות לאופטימלי</option></select>' +
+      '<h3 style="margin-top:14px">בדיקת הטיית צבעים לאורך זמן</h3>' + bh +
+      '<div class="grid2" style="margin-top:12px"><button class="btn sec" data-act="setReset">איפוס לברירת מחדל</button><button class="btn" data-act="setSave"' + (ok ? '' : ' disabled') + '>שמירה</button></div>');
+  }
+  if (M.t === 'paste') return modal('הדבקת רשימת משתתפים', pasteHtml());
+  if (M.t === 'cmpl') { var ms = missing(M.id); return modal('השלמת מדדים: ' + esc(pn(M.id)), '<p class="small muted">המדדים הבאים לא ידועים (לא אפס). סמן את מה שידוע לך, ואת השאר אפשר להשלים בהמשך. דירוגים קיימים לא משתנים.</p>' + starForm(U.f.m, ms) + '<div class="grid2" style="margin-top:12px"><button class="btn sec" data-act="cmplClose">השלמה בהמשך</button><button class="btn" data-act="cmplSave" data-id="' + M.id + '">שמירה</button></div>'); }
+  if (M.t === 'newp') return modal('שחקן חדש', '<label class="f">שם</label><input type="text" id="pst_name" value="' + esc(M.name) + '"><p class="small muted">דירוג כללי הוא חובה. שאר המדדים אופציונליים, מה שלא יסומן יישמר כ״לא ידוע״ ואפשר להשלים בהמשך.</p>' + starForm(U.f.m, ['general']) + '<label class="f">מדדים נוספים (אופציונלי)</label>' + starForm(U.f.m, ['attack', 'defense', 'fitness', 'control', 'passing']) + '<div class="grid2" style="margin-top:12px"><button class="btn sec" data-act="newpSave" data-q="1">שמירה עם דירוג כללי בלבד</button><button class="btn" data-act="newpSave">שמירת שחקן</button></div><button class="btn sec block" style="margin-top:8px" data-act="newpBack">חזרה</button>');
+  if (M.t === 'exc') return modal('חריגה מהכללים', '<p>ההרכב שהוגרל חורג מהמגבלות, ולא נמצאה חלוקה חוקית. אין שינוי בדירוגים. לשמירה נדרש אישור מפורש שלך לכל חריגה:</p>' + M.viol.map(function (x) { return '<div class="warn err">' + esc(x.text) + '</div>'; }).join('') + '<div class="grid2" style="margin-top:12px"><button class="btn sec" data-act="close">חזרה להגרלה</button><button class="btn danger" data-act="approveExc">אישור חריגה ושמירה</button></div>');
+  return '';
+}
+function sumText() {
+  var ctx = { baseUrl: baseUrl() };
+  return U.sum.mode === 'hum' ? SM.humor(S, U.sum.ev, U.sum.variant, ctx) : SM.professional(S, U.sum.ev, ctx);
+}
+
+/* ---------- רינדור ---------- */
+function loginHtml() {
+  if (DEMO) { var db = demoDb(); return '<div class="login"><h2>ליגת השכונה: גרסת דמו</h2><p class="muted">נתוני הדמו נשמרים רק במכשיר הזה. בחר כניסה:</p><button class="btn block" style="margin-bottom:10px" data-act="demoLogin" data-k="' + db.adminKey + '">כניסה כמנהל</button><div>' + db.players.map(function (p) { return '<button class="chipbtn" data-act="demoLogin" data-k="' + p.key + '">' + esc(p.name) + '</button>'; }).join('') + '</div></div>'; }
+  return '<div class="login"><h2>ליגת השכונה</h2><p class="muted">' + esc(LOGIN_ERR || 'יש לפתוח את הקישור האישי שנשלח בוואטסאפ.') + '</p></div>';
+}
+function render() {
+  if (!S) { $.innerHTML = loginHtml(); return; }
+  var tabs = [['home', 'בית', 'home'], ['players', 'שחקנים', 'users'], ['games', 'משחקים', 'ball'], ['stats', 'סטטיסטיקה', 'chart'], ['me', isAdmin() ? 'ניהול' : 'אישי', isAdmin() ? 'cog' : 'user']];
+  var me = isAdmin() ? 'מנהל' : pn(S.me.pid);
+  var body = ({ home: vHome, players: vPlayers, games: vGames, stats: vStats, me: vMe })[U.tab]();
+  var h = '<header class="top"><h1>ליגת <span>השכונה</span></h1><span class="chip-me">' + esc(me) + '</span></header>' + (PEND.length ? '<div class="warn">ממתין לחיבור: ' + PEND.length + ' פעולות. הן יישלחו אוטומטית כשהחיבור יחזור, בלי לספור פעמיים.</div>' : '') + body + '<nav class="bottom"><div class="in">' + tabs.map(function (t) { return '<button class="' + (U.tab === t[0] ? 'on' : '') + '" data-act="tab" data-v="' + t[0] + '">' + ic(t[2]) + '<span>' + t[1] + '</span></button>'; }).join('') + '</div></nav>' + modalHtml();
+  var y = window.scrollY, bx = document.querySelector('.modal .box'), by = bx ? bx.scrollTop : 0;
+  $.innerHTML = h; window.scrollTo(0, y); bx = document.querySelector('.modal .box'); if (bx) bx.scrollTop = by;
+}
+
+/* ---------- פעולות ---------- */
+function val(id) { var e = document.getElementById(id); return e ? e.value : ''; }
+function optimistic(fn) { fn(); render(); }
+var A = {
+  tab: function (d) { U.tab = d.v; U.modal = null; window.scrollTo(0, 0); render(); },
+  sub: function (d) { U.sub[d.k] = d.v; render(); },
+  close: function () { U.modal = null; render(); },
+  mbg: function (d, e) { if (e.target.classList.contains('modal')) { U.modal = null; render(); } },
+  demoLogin: function (d) { KEY = d.k; load(); },
+  player: function (d) { U.modal = { t: 'player', id: d.id }; render(); },
+  rsvp: function (d) { mut('POST', '/api/evenings/' + d.ev + '/rsvp', { status: d.s }); },
+  newEv: function () { U.modal = { t: 'ev' }; render(); },
+  editEv: function (d) { U.modal = { t: 'ev', id: d.ev }; render(); },
+  saveEv: function () {
+    var b = { date: val('f_date'), time: val('f_time'), place: val('f_place'), note: val('f_note') }, id = U.modal.id;
+    U.modal = null; mut(id ? 'PUT' : 'POST', id ? '/api/evenings/' + id : '/api/evenings', b, 'נשמר');
+  },
+  toggleEv: function (d) { U.open[d.ev] = !U.open[d.ev]; render(); },
+  goDraw: function (d) { U.draw.evId = d.ev; U.draw.sel = null; U.draw.res = null; U.tab = 'games'; U.sub.games = 'draw'; window.scrollTo(0, 0); render(); },
+  goStats: function (d) { U.tab = 'stats'; U.sub.stats = d.s; window.scrollTo(0, 0); render(); },
+  openRec: function (d) { U.rec.evId = d.ev; U.sub.games = 'record'; window.scrollTo(0, 0); render(); },
+  recEv: function (d) { U.rec.evId = d.ev; render(); },
+  drawEv: function (d) { U.draw.evId = d.ev; U.draw.sel = null; U.draw.res = null; render(); },
+  selP: function (d) { U.draw.sel[d.id] = U.draw.sel[d.id] ? 0 : 1; U.draw.res = null; render(); },
+  selYes: function () { var ev = evOf(U.draw.evId); U.draw.sel = {}; S.players.forEach(function (p) { if (p.active && ev.attendance[p.id] === 'yes') U.draw.sel[p.id] = 1; }); U.draw.res = null; render(); },
+  selAll: function () { U.draw.sel = {}; S.players.forEach(function (p) { if (p.active) U.draw.sel[p.id] = 1; }); U.draw.res = null; render(); },
+  selNone: function () { U.draw.sel = {}; U.draw.res = null; render(); },
+  kk: function (d) { U.draw.k = Math.max(2, Math.min(6, U.draw.k + (+d.d))); U.draw.res = null; render(); },
+  doDraw: function () { A.runDraw(false); },
+  runDraw: function (keep) {
+    var D = U.draw; if (!D.sel) return;
+    var ids = S.players.filter(function (p) { return p.active && D.sel[p.id]; }).map(function (p) { return p.id; });
+    if (ids.length < D.k) return;
+    if (D.flex == null) D.flex = S.settings.flex;
+    D.busy = true; D.pend = null; D.note = null; render();
+    setTimeout(function () {
+      var ctx = drawCtx(ids, D.k), eng = EN.search(ctx, { flex: D.flex });
+      D.res = { teams: eng.best, ctx: ctx, eng: eng, ids: ids }; D.used = keep && D.used ? D.used : []; D.used.push(EN.keyOf(eng.best));
+      D.colors = C.drawColors(D.k); D.pick = null; D.swap = null; D.busy = false; render();
+    }, 30);
+  },
+  doShuffle: function () {
+    var D = U.draw, r = D.res; if (!r) return; if (!r.eng) { A.doDraw(); return; }
+    var nt = EN.reshuffle(r.eng, D.used || []);
+    if (!nt) { D.note = 'לא נותרה חלוקה אחרת ברמת האיזון הנוכחית: קיימת רק חלוקה מיטבית אחת, או שכל החלוקות השוות לה כבר הוצגו. אפשר לערבב צבעים בלבד, או לאשר חלוקה מעט פחות מאוזנת (קרובה לאופטימלית).'; render(); return; }
+    D.note = null; D.used.push(EN.keyOf(nt)); r.teams = nt.map(function (t) { return t.slice(); }); D.colors = C.drawColors(D.k); D.pick = null; D.swap = null; D.pend = null; render();
+  },
+  flexOn: function () { var D = U.draw; D.flex = 1; A.runDraw(true); setTimeout(function () { A.doShuffle(); }, 120); },
+  flexOff: function () { U.draw.flex = 0; A.runDraw(true); },
+  altPick: function (d) { var D = U.draw, a = D.res.eng.alts[+d.i]; if (!a) return; D.res.teams = a.teams.map(function (t) { return t.slice(); }); D.used.push(EN.keyOf(a.teams)); D.pend = null; D.pick = null; D.swap = null; D.note = null; render(); },
+  reColors: function () { U.draw.colors = C.drawColors(U.draw.k); render(); },
+  pick: function (d) {
+    var D = U.draw, t = +d.t;
+    if (!D.pick) { D.pick = { t: t, id: d.id }; render(); return; }
+    if (D.pick.t === t) { D.pick = D.pick.id === d.id ? null : { t: t, id: d.id }; render(); return; }
+    var nt = D.res.teams.map(function (x) { return x.slice(); }), i = nt[D.pick.t].indexOf(D.pick.id), j = nt[t].indexOf(d.id);
+    nt[D.pick.t][i] = d.id; nt[t][j] = D.pick.id;
+    D.pend = { kind: 'swap', title: 'החלפה ידנית: ' + pn(D.pick.id) + ' ↔ ' + pn(d.id), teams: nt, ids: D.res.ids.slice() }; D.pick = null; render();
+  },
+  dropP: function (d, e) {
+    if (e && e.stopPropagation) e.stopPropagation();
+    var D = U.draw, nt = D.res.teams.map(function (x) { return x.filter(function (z) { return z !== d.id; }); });
+    if (nt.some(function (x) { return !x.length; })) { D.note = 'אי אפשר לבטל: תישאר קבוצה ריקה.'; render(); return; }
+    D.pend = { kind: 'drop', title: 'ביטול השתתפות: ' + pn(d.id), teams: nt, ids: D.res.ids.filter(function (z) { return z !== d.id; }), drop: d.id }; D.pick = null; render();
+  },
+  pendNo: function () { U.draw.pend = null; render(); },
+  pendOk: function () {
+    var D = U.draw, P = D.pend; if (!P) return;
+    var g0 = EN.evaluate(D.res.ctx, D.res.teams).gapPts, ctxA = drawCtx(P.ids, D.k);
+    D.res.teams = P.teams; D.res.ctx = ctxA; D.res.ids = P.ids; D.swap = { g0: g0, g1: EN.evaluate(ctxA, P.teams).gapPts };
+    if (P.kind === 'drop') { D.sel[P.drop] = 0; D.res.eng = null; } else if (D.res.eng) { /* אותם שחקנים: ההשוואה לפתרון האופטימלי נשארת תקפה */ }
+    D.pend = null; render();
+  },
+  pendSugg: function () {
+    var D = U.draw, P = D.pend; if (!P) return; var b = EN.bestSwap(drawCtx(P.ids, D.k), P.teams);
+    if (b) { P.sugg = { a: b.a, b: b.b, teams: b.teams, ev: b.ev }; P.suggTried = false; } else { P.sugg = null; P.suggTried = true; } render();
+  },
+  pendSuggApply: function () { var P = U.draw.pend; if (!P || !P.sugg) return; P.teams = P.sugg.teams; P.sugg = null; P.suggTried = false; P.title += ' + תיקון מינימלי'; render(); },
+  copyDraw: function () { var D = U.draw; copy(drawText(evOf(D.evId), D.res.teams, D.colors)); },
+  shareDraw: function () { var D = U.draw; wa(drawText(evOf(D.evId), D.res.teams, D.colors)); },
+  saveDraw: function () {
+    var D = U.draw, Rm = {}; S.players.forEach(function (p) { Rm[p.id] = R(p.id); });
+    var viol = C.violations(Rm, D.res.teams).map(function (v) { return { code: D.colors[v.team] + ':' + v.level, text: 'בקבוצה ' + D.colors[v.team] + ' יש ' + v.count + ' שחקנים בדירוג ' + v.level }; });
+    var E = EN.evaluate(D.res.ctx, D.res.teams);
+    if (E.sizeViol) viol.push({ code: 'size', text: 'פער גדול מדי בגודל הקבוצות' });
+    D.res.ctx.styles.forEach(function (st) { if (st.mode === 'hard' && (E.pen[st.id] || 0) > 0) viol.push({ code: 'style:' + st.id, text: 'העדפה קשיחה לא מתקיימת: ' + st.label }); });
+    if (viol.length) { U.modal = { t: 'exc', viol: viol }; render(); return; }
+    A.doSave([]);
+  },
+  approveExc: function () { var codes = U.modal.viol.map(function (x) { return x.code; }); U.modal = null; A.doSave(codes); },
+  doSave: function (codes) {
+    var D = U.draw, e = D.res.eng, meta = e ? { method: e.method, complete: !!e.complete, leaves: e.leaves, legal: e.legal == null ? undefined : e.legal, ms: e.ms, estPartitions: e.estPartitions } : {};
+    var body = { teams: D.res.teams.map(function (t, i) { return { color: D.colors[i], pids: t }; }), approvedExceptions: codes, meta: meta };
+    mut('POST', '/api/evenings/' + D.evId + '/teams', body, 'ההרכבים נשמרו').then(function (r) {
+      if (r && r.status === 200) { U.rec.evId = D.evId; U.sub.games = 'record'; D.res = null; D.pend = null; render(); }
+    });
+  },
+  clkToggle: function () { if (CLK.run) { CLK.left = Math.max(0, Math.round((CLK.end - Date.now()) / 1000)); CLK.run = false; } else { if (CLK.left <= 0) CLK.left = CLK.total; CLK.end = Date.now() + CLK.left * 1000; CLK.run = true; } clkSave(); render(); },
+  clkReset: function () { CLK.run = false; CLK.left = CLK.total; clkSave(); render(); },
+  clkLen: function (d) { if (CLK.run) return; CLK.total = Math.max(60, Math.min(3600, CLK.total + 60 * (+d.d))); CLK.left = CLK.total; clkSave(); render(); },
+  mCur: function (d) { U.rec.cur = +d.i; render(); },
+  mGen: function (d) { var ev = evOf(U.rec.evId); if (d.force && !confirm('ליצור מחדש את סדר המשחקים? תוצאות משחקים שנרשמו יימחקו.')) return; mut('POST', '/api/evenings/' + ev.id + '/matches', { op: 'gen', rounds: 1, force: !!d.force }, 'סדר המשחקים נקבע').then(function () { U.rec.cur = 0; render(); }); },
+  mScore: function (d) {
+    var ev = evOf(U.rec.evId), m = ev.matches[+d.i], a = prompt('שערים ל' + ev.teams[m.a].color + ' (ריק למחיקה)', m.ga == null ? '' : m.ga); if (a === null) return;
+    if (a === '') { mut('POST', '/api/evenings/' + ev.id + '/matches', { op: 'score', i: +d.i, ga: null, gb: null }, 'התוצאה נמחקה'); return; }
+    var b = prompt('שערים ל' + ev.teams[m.b].color, m.gb == null ? '' : m.gb); if (b === null) return;
+    var na = parseInt(a, 10), nb = parseInt(b, 10); if (!(na >= 0) || !(nb >= 0)) return;
+    mut('POST', '/api/evenings/' + ev.id + '/matches', { op: 'score', i: +d.i, ga: na, gb: nb }, 'התוצאה נשמרה').then(function () { U.rec.cur = Math.min((+d.i) + 1, ev.matches.length - 1); render(); });
+  },
+  sumImg: function () {
+    var txt = sumText(), W = 1080, pad = 70, c = document.createElement('canvas'), x = c.getContext('2d'); c.width = W;
+    x.font = '38px Heebo, Arial, sans-serif'; x.direction = 'rtl'; var lines = [];
+    txt.split('\n').forEach(function (par) { if (/^הליגה:/.test(par.trim())) return; if (!par.trim()) { lines.push(''); return; } var cur = ''; par.split(' ').forEach(function (w) { var t = cur ? cur + ' ' + w : w; if (x.measureText(t).width > W - 2 * pad && cur) { lines.push(cur); cur = w; } else cur = t; }); lines.push(cur); });
+    var H = Math.max(900, 330 + lines.length * 56 + 140); c.height = H; x = c.getContext('2d');
+    var g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#0b1a12'); g.addColorStop(1, '#14452a'); x.fillStyle = g; x.fillRect(0, 0, W, H);
+    x.fillStyle = '#4ADE80'; x.fillRect(0, 0, W, 14); x.direction = 'rtl'; x.textAlign = 'right';
+    x.font = '800 74px Heebo, Arial, sans-serif'; x.fillStyle = '#fff'; x.fillText('ליגת השכונה', W - pad, 150);
+    var ev = evOf(U.sum.ev); x.font = '600 40px Heebo, Arial, sans-serif'; x.fillStyle = '#4ADE80'; x.fillText('סיכום ערב · ' + fdate(ev.date), W - pad, 222);
+    x.fillStyle = '#2f6f4a'; x.fillRect(pad, 258, W - 2 * pad, 3);
+    x.font = '38px Heebo, Arial, sans-serif'; x.fillStyle = '#EAF6EE'; lines.forEach(function (l, i) { x.fillText(l, W - pad, 330 + i * 56); });
+    x.font = '30px Heebo, Arial, sans-serif'; x.fillStyle = '#8fb59d'; x.fillText('נוצר אוטומטית מהנתונים שנרשמו בליגה', W - pad, H - 60);
+    c.toBlob(function (bl) {
+      var f = new File([bl], 'league-summary.png', { type: 'image/png' });
+      if (navigator.canShare && navigator.canShare({ files: [f] })) navigator.share({ files: [f] }).catch(function () { });
+      else { var u = URL.createObjectURL(bl), a = document.createElement('a'); a.href = u; a.download = 'league-summary.png'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 4000); }
+      toast && toast('התמונה מוכנה');
+    }, 'image/png');
+  },
+  setOpen: function () { U.f.set = JSON.parse(JSON.stringify(S.settings)); U.modal = { t: 'bset' }; render(); },
+  setSave: function () {
+    var st = U.f.set, sum = EN.MK.reduce(function (z, k) { return z + Number(st.weights[k] || 0); }, 0);
+    if (Math.abs(sum - 100) > 1e-6) return;
+    mut('POST', '/api/settings', st, 'הגדרות האיזון נשמרו').then(function (r) { if (r && r.status === 200) { U.modal = null; U.draw.flex = null; render(); } });
+  },
+  setReset: function () { U.f.set = EN.defaultSettings(); render(); },
+  stat: function (d) {
+    var ev = evOf(d.ev), s = ev.stats[d.p] || (ev.stats[d.p] = { goals: 0, assists: 0 }); s[d.f] = Math.max(0, (s[d.f] || 0) + (+d.d));
+    enqueue('/api/evenings/' + d.ev + '/stat', { pid: d.p, field: d.f, delta: +d.d }); render();
+  },
+  res: function (d) {
+    var t = evOf(d.ev).teams[+d.t], pv = t[d.f]; if (pv == null && d.f !== 'wins') return; t[d.f] = Math.max(0, (pv || 0) + (+d.d));
+    enqueue('/api/evenings/' + d.ev + '/result', { team: +d.t, field: d.f, delta: +d.d }); render();
+  },
+  evLog: function (d) { U.modal = { t: 'evlog', id: d.ev }; render(); },
+  evUndo: function (d) { mut('POST', '/api/evenings/' + d.ev + '/events/' + d.id + '/' + (d.u === '1' ? 'undo' : 'redo'), { reqId: rid() }, d.u === '1' ? 'האירוע בוטל' : 'האירוע שוחזר'); },
+  evFix: function (d) { var e = evOf(d.ev), names = C.participants(e).map(function (x, i) { return (i + 1) + '. ' + pn(x); }), v = prompt('להעביר לאיזה שחקן? הקלד מספר:\n' + names.join('\n')); if (!v) return; var pid = C.participants(e)[parseInt(v, 10) - 1]; if (!pid) { toast('בחירה לא תקינה', true); return; } mut('POST', '/api/evenings/' + d.ev + '/events/' + d.id + '/correct', { pid: pid, reqId: rid() }, 'האירוע הועבר'); },
+  evCheck: function (d) { call('POST', '/api/evenings/' + d.ev + '/recompute', {}).then(function (r) { if (r.status !== 200) return toast('שגיאה', true); if (r.data.consistent) return toast('הכול עקבי: הסיכומים שווים לסכום האירועים'); if (confirm('נמצאו ' + r.data.diffs.length + ' פערים בין הסיכום לאירועים. לתקן לפי יומן האירועים?')) mut('POST', '/api/evenings/' + d.ev + '/recompute', { fix: true }, 'הסיכומים עודכנו לפי האירועים'); }); },
+  undo: function (d) { enqueue('/api/evenings/' + d.ev + '/undo', {}); render(); },
+  measure: function (d) {
+    if (d.on === '0' && !confirm('לסמן הפסדים ותיקו כלא נמדדים בערב הזה?')) return;
+    enqueue('/api/evenings/' + d.ev + '/measure', { on: d.on === '1' }); render();
+  },
+  status: function (d) { mut('POST', '/api/evenings/' + d.ev + '/status', { status: d.s }, d.s === 'played' ? 'הערב נסגר. אפשר עדיין לתקן' : 'הערב נפתח'); },
+  summary: function (d) { U.sum = { ev: d.ev, mode: 'pro', variant: 0 }; U.modal = { t: 'summary', text: sumText() }; render(); },
+  sumMode: function (d) { U.sum.mode = d.m; U.sum.variant = 0; U.modal.text = sumText(); render(); },
+  sumMore: function () { U.sum.mode = 'hum'; U.sum.variant++; U.modal.text = sumText(); render(); },
+  pasteOpen: function () { U.paste = U.paste || { text: '', rows: null }; U.modal = { t: 'paste' }; render(); },
+  pasteParse: function () {
+    var P = U.paste; P.text = val('pst_text'); var names = parseNames(P.text);
+    if (!names.length) { toast('לא זוהו שמות ברשימה', true); return; }
+    P.rows = names.map(function (n) { var m = matchName(n); return { raw: n, pid: m.pid, status: m.status, cands: m.cands }; }); render();
+  },
+  pasteBack: function () { U.paste.rows = null; render(); },
+  pstSet: function (i, v) { var r = U.paste.rows[+i]; if (v === '__skip') { r.pid = null; r.status = 'skip'; } else if (v === '__new' || !v) { r.pid = null; r.status = v ? 'new' : 'amb'; } else { r.pid = v; r.status = 'ok'; } render(); },
+  pasteApply: function () {
+    var st = pasteState(); U.draw.sel = {}; st.ids.forEach(function (i) { U.draw.sel[i] = 1; }); U.draw.res = null; U.modal = null; toast(st.ids.length + ' משתתפים נקלטו'); render();
+  },
+  cmplOpen: function (d) { U.f.m = emptyM(0); U.modal = { t: 'cmpl', id: d.id, back: d.back || null }; render(); },
+  cmplClose: function () { U.modal = U.modal.back ? { t: 'paste' } : null; render(); },
+  cmplSave: function (d) {
+    var back = U.modal.back, m = U.f.m, ms = missing(d.id), b = {}; ms.forEach(function (k) { if (m[k]) b[k] = m[k]; });
+    if (!Object.keys(b).length) { toast('לא סומן אף מדד', true); return; }
+    U.modal = back ? { t: 'paste' } : null; mut('POST', '/api/players/' + d.id + '/complete', { metrics: b }, 'המדדים נשמרו במאגר');
+  },
+  newpOpen: function (d) { U.f.m = emptyM(0); U.modal = { t: 'newp', i: +d.i, name: U.paste.rows[+d.i].raw }; render(); },
+  newpBack: function () { U.modal = { t: 'paste' }; render(); },
+  newpSave: function (d) {
+    var m = U.f.m, i = U.modal.i, name = val('pst_name').trim(); if (!name) { toast('חסר שם', true); return; } if (!m.general) { toast('יש לדרג לפחות דירוג כללי', true); return; }
+    var metrics = d.q ? { general: m.general } : m;
+    mut('POST', '/api/players', { name: name, traits: '', metrics: metrics }, 'השחקן נשמר במאגר').then(function (r) {
+      var np = r && r.status === 200 ? S.players.filter(function (p) { return p.name === name; })[0] : null;
+      if (np) { var row = U.paste.rows[i]; row.pid = np.id; row.status = 'ok'; U.modal = { t: 'paste' }; render(); }
+    });
+  },
+  copySum: function () { copy(val('sumtxt')); },
+  waSum: function () { wa(val('sumtxt')); }, // נפתח רק בלחיצת המנהל, והוא בוחר לאן לשלוח. שום דבר לא נשלח אוטומטית
+  copyTxt: function (d) { copy(d.t); }, waTxt: function (d) { wa(d.t); },
+  rekey: function (d) { if (!confirm('להנפיק קישור חדש? הקישור הישן יפסיק לעבוד מיד.')) return; mut('POST', '/api/players/' + d.id + '/rekey', {}, 'הונפק קישור חדש. יש לשלוח אותו לשחקן'); },
+  logout: function () {
+    if (PEND.length && !confirm('יש ' + PEND.length + ' פעולות שעדיין לא נשלחו ויאבדו. להמשיך?')) return;
+    PEND = []; savePend(); try { localStorage.removeItem('fl_key'); } catch (e) { }
+    KEY = null; S = null; U.modal = null; U.f.m = null; U.tab = 'home'; LOGIN_ERR = DEMO ? '' : 'התנתקת. כדי להיכנס שוב יש לפתוח את הקישור האישי שלך.'; render();
+  },
+  mvp: function (d) { mut('POST', '/api/evenings/' + d.ev + '/mvp', { candidate: d.id }, 'ההצבעה נשמרה'); },
+  rateT: function (d) { U.f.target = d.id; U.f.m = mySub(d.id) || emptyM(0); render(); },
+  star: function (d, e, el) {
+    var k = d.k, v = +d.v; if (!U.f.m) U.f.m = emptyM(0); U.f.m[k] = v;
+    Array.prototype.forEach.call(el.parentNode.children, function (b, i) { b.classList.toggle('on', i < v); });
+  },
+  sendRating: function () {
+    var m = U.f.m; if (C.MKEYS.some(function (k) { return !m[k]; })) { toast('יש לדרג את כל ששת המדדים', true); return; }
+    mut('POST', '/api/ratings', { target: U.f.target, metrics: m }, 'נשלח למנהל').then(function (r) { if (r && r.status === 200) { U.f.m = mySub(U.f.target) || emptyM(0); render(); } });
+  },
+  addPlayer: function () { U.f.m = emptyM(3); U.modal = { t: 'addPlayer' }; render(); },
+  saveAdd: function () { var b = { name: val('f_name'), traits: val('f_traits'), metrics: U.f.m }; U.modal = null; mut('POST', '/api/players', b, 'השחקן נוסף'); },
+  editPlayer: function (d) { U.modal = { t: 'editPlayer', id: d.id }; render(); },
+  saveEdit: function (d) { var b = { name: val('f_name'), traits: val('f_traits') }; U.modal = { t: 'player', id: d.id }; mut('PUT', '/api/players/' + d.id, b, 'נשמר'); },
+  toggleActive: function (d) { mut('PUT', '/api/players/' + d.id, { active: !pl(d.id).active }); },
+  editRating: function (d) { U.f.m = Object.assign({}, RAW(d.id)); U.modal = { t: 'rating', id: d.id }; render(); },
+  rateAdmin: function (d) { A.editRating(d); },
+  saveRating: function (d) { var b = { metrics: U.f.m, note: val('f_note') }; U.modal = { t: 'player', id: d.id }; mut('PUT', '/api/players/' + d.id + '/rating', b, 'הדירוג עודכן'); },
+  saveAdminEval: function (d) { var b = { target: d.id, metrics: U.f.m }; U.modal = null; mut('POST', '/api/ratings', b, 'הערכת מנהל נשמרה'); },
+  link: function (d) { U.modal = { t: 'link', id: d.id }; render(); },
+  adminLink: function () { copy(baseUrl() + '?k=' + KEY); },
+  applySugg: function (d) {
+    var x = S.suggestions[+d.i], m = Object.assign({}, RAW(x.pid)); m[x.metric] = x.suggested;
+    mut('PUT', '/api/players/' + x.pid + '/rating', { metrics: m, source: 'הצעת מערכת שאושרה', note: x.why.join(' · ') }, 'הדירוג עודכן');
+  },
+  dismissSugg: function (d) { mut('POST', '/api/dismiss', { key: S.suggestions[+d.i].key }, 'ההצעה נדחתה'); },
+  backup: function () {
+    call('GET', '/api/backup').then(function (r) { var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(r.data)], { type: 'application/json' })); a.download = 'league-backup-' + new Date().toISOString().slice(0, 10) + '.json'; a.click(); });
+  },
+  restore: function () {
+    var f = document.getElementById('restoreFile').files[0]; if (!f) { toast('בחר קובץ גיבוי', true); return; }
+    if (!confirm('השחזור יחליף את כל הנתונים הקיימים. להמשיך?')) return;
+    f.text().then(function (t) { mut('POST', '/api/restore', { db: JSON.parse(t) }, 'הנתונים שוחזרו'); });
+  }
+};
+document.addEventListener('click', function (e) {
+  var el = e.target.closest('[data-act]'); if (!el) return;
+  var fn = A[el.dataset.act]; if (fn) fn(el.dataset, e, el);
+});
+document.addEventListener('change', function (e) {
+  var k = e.target.dataset && e.target.dataset.chg; if (k) { U.f[k] = e.target.value; render(); }
+  var q = e.target.dataset && e.target.dataset.pst; if (q != null) A.pstSet(q, e.target.value);
+  var sf = e.target.dataset && e.target.dataset.set;
+  if (sf && U.f.set) {
+    var pr = sf.split(':'), t = e.target, st = U.f.set, v = t.type === 'checkbox' ? t.checked : t.value, sd = st.styles.filter(function (z) { return z.id === pr[1]; })[0];
+    if (pr[0] === 'w') st.weights[pr[1]] = Number(v); else if (pr[0] === 'se' && sd) sd.enabled = !!v; else if (pr[0] === 'sm' && sd) sd.mode = v; else if (pr[0] === 'sw' && sd) sd.weight = Number(v); else if (pr[0] === 'flex') st.flex = Number(v);
+    render();
+  }
+});
+
+/* ---------- אתחול ---------- */
+(function init() {
+  if (!DEMO) {
+    var m = location.search.match(/[?&]k=([^&]+)/);
+    try { if (m) { localStorage.setItem('fl_key', m[1]); history.replaceState(null, '', location.pathname); } KEY = localStorage.getItem('fl_key'); } catch (e) { KEY = m ? m[1] : null; }
+    if (!KEY) { render(); return; }
+    load().then(flush);
+    setInterval(function () {
+      if (document.visibilityState !== 'visible' || !S || PEND.length) return;
+      call('GET', '/api/state').then(function (r) {
+        if (r.status === 401) { S = null; LOGIN_ERR = 'הקישור אינו מזוהה, בוטל, או שהשחקן אינו פעיל. יש לפנות למנהל לקבלת קישור חדש.'; render(); return; }
+        if (r.status === 200 && S && r.data.rev !== S.rev && !U.modal && !PEND.length) { S = r.data; recompute(); render(); }
+      });
+    }, 8000);
+  } else render();
+})();
+})();
