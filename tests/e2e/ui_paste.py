@@ -1,5 +1,5 @@
 import subprocess
-def LOADDB(d): return json.loads(subprocess.run(['node','/home/claude/football-league/scripts/export-json.js',d],capture_output=True,text=True).stdout)
+def LOADDB(d): return json.loads(subprocess.run(['node',__import__('os').path.join(__import__('os').path.dirname(__import__('os').path.abspath(__file__)),'..','..','scripts','export-json.js'),d],capture_output=True,text=True).stdout)
 import json, re
 from playwright.sync_api import sync_playwright
 log=open('/tmp/fl-ui2.log').read(); admin=re.search(r'k=(\w+)',log).group(1)
