@@ -9,8 +9,9 @@ const eq = (a, b, m) => ok(a === b, m + ' (קיבלתי ' + a + ', ציפיתי 
 const api = async (key, method, url, body) => { const r = await fetch('http://localhost:' + PORT + url, { method, headers: { 'Content-Type': 'application/json', 'X-Key': key || '' }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, data: await r.json() }; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 function start() { return spawn('node', ['server.js'], { env: Object.assign({}, process.env, { PORT, DATA_DIR: dir }), stdio: ['ignore','ignore',process.env.DBG?'inherit':'ignore'] }); }
+async function up() { for (let i = 0; i < 80; i++) { try { if ((await fetch('http://localhost:' + PORT + '/healthz')).ok) break; } catch (e) { } await sleep(150); } await sleep(700); }
 (async () => {
-  let srv = start(); await sleep(700);
+  let srv = start(); await up();
   const db0 = require('./scripts/export-json.js').exportDb(dir), ADMIN = db0.adminKey, P = db0.players;
   // --- נתוני פתיחה ---
   let st = (await api(ADMIN, 'GET', '/api/state')).data;
@@ -30,7 +31,7 @@ function start() { return spawn('node', ['server.js'], { env: Object.assign({}, 
   eq(by('אלירן').wins, 4, 'אלירן 4 ניצחונות'); eq(by('אלי').wins, 3, 'אלי 3 ניצחונות'); eq(by('שי פרץ').nights, 0, 'שי פרץ 0 ערבים');
   eq(by('אלירן').successPct, null, 'אחוז הצלחה לא מוצג בלי נתונים'); eq(by('אלירן').avgGoals, 3, 'ממוצע שערים');
   // --- הרצה חוזרת של ההזנה: ללא כפילויות ---
-  srv.kill(); await sleep(300); srv = start(); await sleep(700);
+  srv.kill(); await sleep(300); srv = start(); await up();
   st = (await api(ADMIN, 'GET', '/api/state')).data; eq(st.players.length, 16, 'אחרי הרצה חוזרת: עדיין 16'); eq(st.evenings.length, 1, 'ערב אחד בלבד'); eq(st.ratingHistory.length, 16, 'היסטוריית דירוג 16');
   const db1 = require('./scripts/export-json.js').exportDb(dir); eq(db1.players[0].key, P[0].key, 'מפתחות נשמרים אחרי הפעלה מחדש');
   // --- הרשאות בצד השרת ---
@@ -63,6 +64,7 @@ function start() { return spawn('node', ['server.js'], { env: Object.assign({}, 
   ok(JSON.stringify(st.official) === JSON.stringify(Rm), 'ההגרלה לא שינתה דירוגים');
   // --- שמירת הרכבים ורישום ביצועים ---
   r = await api(ADMIN, 'POST', '/api/evenings/' + eid + '/teams', { teams: d4.teams.slice(0, 2).map((t, i) => ({ color: ['אדומים', 'כחולים'][i], pids: t })) }); eq(r.status, 200, 'שמירת הרכבים');
+  await api(ADMIN, 'POST', '/api/evenings/' + eid + '/publication', { action: 'approve' }); eq((await api(ADMIN, 'POST', '/api/evenings/' + eid + '/publication', { action: 'publish_now' })).status, 200, 'אישור ופרסום מיידי');
   const a = d4.teams[0][0];
   for (const f of [['goals', 1], ['goals', 1], ['assists', 1], ['goals', -1]]) await api(ADMIN, 'POST', '/api/evenings/' + eid + '/stat', { pid: a, field: f[0], delta: f[1] });
   await api(ADMIN, 'POST', '/api/evenings/' + eid + '/result', { team: 0, field: 'wins', delta: 1 }); const unm = await api(ADMIN, 'POST', '/api/evenings/' + eid + '/result', { team: 0, field: 'losses', delta: 1 }); eq(unm.status, 409, 'הפסד לא נרשם כשהפסדים/תיקו לא מסומנים כנמדדים (לא הופך ל-0)');
@@ -171,7 +173,7 @@ function start() { return spawn('node', ['server.js'], { env: Object.assign({}, 
   eq((await api(ADMIN, 'POST', '/api/restore', { db: 'zzz' })).status, 400, 'קובץ שאינו גיבוי נדחה'); eq((await api(ADMIN, 'GET', '/api/state')).data.players.length, 17, 'גיבוי פסול לא שינה נתונים');
   eq((await api(ADMIN, 'POST', '/api/restore', { db: bk.data })).status, 200, 'שחזור'); eq((await api(ADMIN, 'GET', '/api/state')).data.players.length, 16, 'שחזור החזיר 16');
   // --- נשמר אחרי הפעלה מחדש ---
-  srv.kill(); await sleep(300); srv = start(); await sleep(700);
+  srv.kill(); await sleep(300); srv = start(); await up();
   st = (await api(ADMIN, 'GET', '/api/state')).data; ok(st.evenings.some(e => e.id === eid), 'הנתונים נשמרו לאחר הפעלה מחדש של השרת');
   ok(fs.readdirSync(path.join(dir, 'backups')).some(f => /\.sqlite$/.test(f)), 'גיבוי SQLite יומי אוטומטי נוצר');
   srv.kill(); console.log(`\n${pass} עברו, ${fail} נכשלו`); process.exit(fail ? 1 : 0);

@@ -63,7 +63,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     ok(worse === 0, 'המנוע החדש אף פעם לא גרוע מהישן באיזון'); ok(better >= N * 0.3 && sumNew <= sumOld, 'המנוע החדש משפר את האיזון בפועל'); }
   // 14. שרת: הגדרות, אכיפת מגבלות קשיחות, דירוגים חלקיים
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fle-')), PORT = 3112;
-  const srv = spawn('node', ['server.js'], { env: Object.assign({}, process.env, { PORT, DATA_DIR: dir }), stdio: 'ignore' }); await sleep(800);
+  const srv = spawn('node', ['server.js'], { env: Object.assign({}, process.env, { PORT, DATA_DIR: dir }), stdio: 'ignore' }); for (let i = 0; i < 80; i++) { try { if ((await fetch('http://localhost:' + PORT + '/healthz')).ok) break; } catch (e) { } await sleep(150); } await sleep(500);
   try {
     const db0 = require('./scripts/export-json.js').exportDb(dir), A = db0.adminKey, P = db0.players, call = (m, u, b, k) => api(PORT, k || A, m, u, b);
     let st = (await call('GET', '/api/state')).data; ok(st.settings && Object.values(st.settings.weights).reduce((a, b) => a + b, 0) === 100, 'הגדרות ברירת מחדל: משקלים 100%');

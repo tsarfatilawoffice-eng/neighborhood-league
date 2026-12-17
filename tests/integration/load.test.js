@@ -25,7 +25,7 @@ t = Date.now(); const ps = Core.handle(back, 'GET', '/api/state', back.players[0
 const pub = path.join(__dirname, '..', '..', 'public'); let total = 0, gz = 0; ['index.html', 'style.css', 'engine.js', 'ratings.js', 'core.js', 'summary.js', 'app.js'].forEach(f => { const b = fs.readFileSync(path.join(pub, f)); total += b.length; gz += zlib.gzipSync(b).length; });
 note('משקל האתר: ' + Math.round(total / 1024) + 'KB, דחוס ~' + Math.round(gz / 1024) + 'KB'); ok(total < 600 * 1024, 'סך הנכסים מתחת ל-600KB'); ok(gz < 150 * 1024, 'דחוס מתחת ל-150KB (טעינה מהירה בנייד)');
 // זמן טעינת דף מהשרת האמיתי
-const PORT = 3114, srv = spawn('node', ['server.js'], { cwd: path.join(__dirname, '..', '..'), env: Object.assign({}, process.env, { PORT, DATA_DIR: dir, ADMIN_KEY: 'perfadminkey-0123456789' }), stdio: 'ignore' });
+const PORT = 3114, dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'fl-perf2-')), srv = spawn('node', ['server.js'], { cwd: path.join(__dirname, '..', '..'), env: Object.assign({}, process.env, { PORT, DATA_DIR: dir2, ADMIN_KEY: 'perfadminkey-0123456789' }), stdio: 'ignore' });
 (async () => { for (let i = 0; i < 40; i++) { try { if ((await fetch('http://localhost:' + PORT + '/healthz')).ok) break; } catch (e) { } await new Promise(r => setTimeout(r, 150)); }
   const times = []; for (let i = 0; i < 30; i++) { const s = Date.now(); await (await fetch('http://localhost:' + PORT + '/api/state', { headers: { 'X-Key': 'perfadminkey-0123456789' } })).text(); times.push(Date.now() - s); } times.sort((a, b) => a - b);
   note('GET /api/state מול השרת: חציון ' + times[15] + ' ms, מקסימום ' + times[29] + ' ms'); ok(times[15] < 150, 'תגובת state חציונית מתחת ל-150 ms');

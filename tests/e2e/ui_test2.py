@@ -35,6 +35,10 @@ with sync_playwright() as p:
     a.screenshot(path='/tmp/dbg.png',full_page=True); a.click('.step button.p >> nth=0'); a.wait_for_timeout(200); a.click('[data-act=doDraw] >> nth=0'); a.wait_for_selector('.team',timeout=20000); a.wait_for_timeout(300)
     a.click('text=שמירת ההרכבים'); a.wait_for_timeout(500)
     check(a.locator('text=אישור חריגה ושמירה').count()==0,'legal draw saved without exception modal')
+    check(a.locator('text=פרסום ההרכבים').count()>=1,'publication panel shown after save'); check(a.locator('text=טיוטה').count()>=1,'saved lineup is a draft')
+    a.click('text=אישור סופי של ההגרלה'); a.wait_for_timeout(500); check(a.locator('text=קביעת מועד פרסום').count()==1,'approved: schedule controls shown')
+    a.click('text=פרסום מיידי'); a.wait_for_timeout(600); check(a.locator('text=מפורסמת').count()>=1,'published now')
+    a.click('.seg >> text=רישום'); a.wait_for_timeout(300)
     check(a.locator('text=הפסדים ותיקו').count()>=1,'record screen has measure toggle'); check(a.locator('text=לא נמדדו').count()>=1,'losses/draws shown as not measured')
     ov(a,'record')
     # rapid taps: 10 on first goals +

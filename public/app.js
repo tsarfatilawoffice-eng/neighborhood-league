@@ -12,6 +12,10 @@ var PAL = ['#4ADE80', '#60A5FA', '#F472B6', '#FBBF24', '#A78BFA', '#34D399', '#F
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function fdate(d) { var p = d.split('-'); return p[2] + '.' + p[1] + '.' + p[0]; }
 function dname(d) { return DAYS[new Date(d + 'T12:00:00').getDay()]; }
+var SKEW = 0, CDLOAD = 0; // הפרש בין שעון השרת לשעון המכשיר: הספירה לאחור והחשיפה נקבעות לפי השרת
+function snow() { return Date.now() + SKEW; }
+function fil(iso) { return new Date(iso).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); }
+var PUBL = { draft: 'טיוטה (גלויה למנהל בלבד)', approved: 'מאושרת, טרם פורסמה', scheduled: 'מתוזמנת לפרסום', published: 'מפורסמת', cancelled: 'מבוטלת (אינה מוצגת לשחקנים)' };
 function isAdmin() { return S && S.me.role === 'admin'; }
 function pl(id) { return S.players.filter(function (p) { return p.id === id; })[0]; }
 function pn(id) { var p = pl(id); return p ? p.name : '?'; }
@@ -21,7 +25,7 @@ function tdot(name) { var c = C.COLORS.filter(function (x) { return x.name === n
 function sortEv(arr, desc) { return arr.slice().sort(function (a, b) { return (a.date < b.date ? -1 : a.date > b.date ? 1 : 0) * (desc ? -1 : 1); }); }
 function nextEv() { return sortEv(S.evenings.filter(function (e) { return e.status === 'upcoming'; }))[0] || null; }
 function lastPlayed() { return sortEv(S.evenings.filter(function (e) { return e.status === 'played'; }), true)[0] || null; }
-function recompute() { ST = C.computeStats(S); }
+function recompute() { ST = C.computeStats(S); if (S && S.serverNow) SKEW = S.serverNow - Date.now(); }
 function RAW(id) { return S.official[id]; }
 // R = דירוג לחישוב: מדד לא ידוע מוחלף בדירוג הכללי רק לצורך החישוב. הנתון השמור נשאר "לא ידוע"
 function R(id) { var r = S.official[id], o = {}; C.MKEYS.forEach(function (k) { o[k] = r[k] == null ? r.general : r[k]; }); return o; }
@@ -165,10 +169,74 @@ function winsTable(limit) {
   arr.slice(0, limit || 99).forEach(function (x, i) { if (x.wins !== prev) rk = i + 1; prev = x.wins; h += '<div class="r ' + (rk === 1 ? 'r1' : '') + '" style="grid-template-columns:26px 1fr 42px 52px"><span class="rank">' + rk + '</span><span class="nmc">' + esc(x.name) + '</span><span class="num">' + x.nights + '</span><span class="num hi">' + x.wins + '</span></div>'; });
   return h + '</div>';
 }
+function cdText(at) {
+  var left = Date.parse(at) - snow(), z = function (n) { return ('0' + n).slice(-2); };
+  if (left <= 0) return 'ההרכבים נחשפים...';
+  var t = Math.floor(left / 1000), dd = Math.floor(t / 86400);
+  return (dd ? dd + ' ימים ' : '') + z(Math.floor(t % 86400 / 3600)) + ':' + z(Math.floor(t % 3600 / 60)) + ':' + z(t % 60);
+}
+function pubHome(ev) {
+  var p = ev.pub;
+  if (isAdmin()) {
+    if (!ev.teams.length) return card('הקבוצות שהוגרלו', '<p class="muted">הקבוצות טרם הוגרלו.</p>', 'users');
+    return card('הקבוצות שהוגרלו', (p ? '<div class="small" style="margin-bottom:6px">מצב: <b>' + PUBL[p.state] + '</b>' + (p.state === 'scheduled' ? ' · ' + fil(p.publishAt) : '') + '</div>' : '') + teamsBlock(ev) + (p && p.state !== 'published' ? '<div class="small muted" style="margin-top:6px">גלוי למנהל בלבד. לאישור ופרסום: מסך ההגרלה.</div>' : ''), 'users');
+  }
+  if (ev.teams.length) return card('הקבוצות שהוגרלו', publishedBlock(ev), 'users');
+  if (p && p.state === 'scheduled') return card('הקבוצות מוכנות', '<div class="center" style="padding:6px 0"><div style="font-size:34px">⚽</div><div style="margin:6px 0">הקבוצות מוכנות ויפורסמו ב-<b>' + fil(p.publishAt) + '</b></div><div class="small muted">עד החשיפה:</div><div id="cd" data-at="' + esc(p.publishAt) + '" style="font-size:30px;font-weight:800;color:var(--accent);direction:ltr">' + cdText(p.publishAt) + '</div></div>', 'users');
+  return card('הקבוצות', '<p class="muted">' + (p ? 'הקבוצות טרם פורסמו.' : 'הקבוצות טרם הוגרלו.') + '</p>', 'users');
+}
+function publishedBlock(ev) {
+  var n = ev.teams.reduce(function (t, x) { return t + x.pids.length; }, 0), p = ev.pub, d = ev.draw, h = '<div class="small muted" style="margin-bottom:6px">' + n + ' משתתפים · יום ' + dname(ev.date) + ' ' + fdate(ev.date) + (ev.time ? ' · ' + esc(ev.time) : '') + '</div>' + teamsBlock(ev);
+  if (p && p.updatedAt) {
+    var u = (p.updates || []).slice(-1)[0];
+    h += '<div class="warn" style="margin-top:8px">ההרכב עודכן לאחרונה ב-' + fil(p.updatedAt) + (u ? ': ' + esc(pn(u.out)) + ' הוחלף ב-' + esc(pn(u['in'])) : '') + '.</div>';
+  }
+  if (d) {
+    var m = d.meta || {};
+    h += '<div class="small muted" style="margin-top:8px">ההרכבים נקבעו מראש בהגרלה שוויונית לפי נתוני הליגה, כדי שלכל קבוצה יהיה כוח דומה. פער הכוחות בין הקבוצה החזקה לחלשה: ' + fx(d.gap) + ' מתוך 100' + (m.leaves ? (m.method === 'exhaustive' ? '. נבדקו כל ' + m.leaves.toLocaleString('he-IL') + ' החלוקות האפשריות' : '. נבדקו ' + m.leaves.toLocaleString('he-IL') + ' חלוקות') : '') + '. החלוקה מיטבית לפי הנתונים והמודל ואינה מבטיחה תוצאה במגרש. לא נחשפים דירוגים אישיים.</div>';
+  }
+  return h + '<button class="btn sec block" style="margin-top:10px" data-act="shareTeams" data-ev="' + ev.id + '">שיתוף הקבוצות בוואטסאפ</button>';
+}
+function pubCard(ev) {
+  var p = ev.pub; if (!ev.teams.length) return '';
+  var hist = '<button class="btn sec sm block" style="margin-top:8px" data-act="drawHist">היסטוריית הגרלות</button>';
+  if (!p) return card('הרכב שמור', '<div class="small muted">הרכב שנשמר לפני הוספת הפרסום המתוזמן. גלוי לשחקנים.</div>' + teamsBlock(ev) + hist, 'users');
+  var st = p.state, h = '<div class="frow"><span>מצב ההגרלה</span><b>' + PUBL[st] + '</b></div>', b = function (a, label, cls) { return '<button class="btn ' + (cls || '') + ' block" style="margin-top:8px" data-act="pubDo" data-ev="' + ev.id + '" data-a="' + a + '">' + label + '</button>'; };
+  if (st === 'scheduled') h += '<div class="frow"><span>מועד הפרסום (שעון ישראל)</span><b>' + fil(p.publishAt) + '</b></div>';
+  if (st === 'published') h += '<div class="frow"><span>פורסמה</span><b>' + fil(p.publishedAt) + (p.publishedBy === 'auto' ? ' (אוטומטית)' : '') + '</b></div>' + (p.updatedAt ? '<div class="frow"><span>עודכנה לאחרונה</span><b>' + fil(p.updatedAt) + '</b></div>' : '');
+  h += teamsBlock(ev);
+  if (st === 'draft') h += '<div class="small muted" style="margin-top:6px">גלויה למנהל בלבד. אפשר לערבב מחדש או להחליף שחקנים. כשההרכב מוכן, יש לאשר אותו סופית.</div>' + b('approve', 'אישור סופי של ההגרלה', '');
+  if (st === 'approved' || st === 'scheduled') {
+    var pl0 = p.publishAtLocal || {};
+    h += '<label class="f">' + (st === 'scheduled' ? 'שינוי מועד הפרסום' : 'תאריך ושעת פרסום') + '</label><div class="grid2"><input type="date" data-chg="pd" value="' + esc(U.f.pd || pl0.date || ev.date) + '"><input type="time" data-chg="pt" value="' + esc(U.f.pt || pl0.time || '') + '"></div>' + b('pubSched' === '' ? '' : 'schedule', st === 'scheduled' ? 'שמירת המועד החדש' : 'קביעת מועד פרסום', '').replace('data-act="pubDo"', 'data-act="pubSched"');
+    h += b('publish_now', 'פרסום מיידי', 'sec');
+    if (st === 'scheduled') h += b('unschedule', 'ביטול הפרסום המתוזמן', 'sec');
+    h += '<div class="small muted" style="margin-top:6px">השחקנים יראו מסך "הקבוצות מוכנות" עם ספירה לאחור' + (st === 'scheduled' ? '' : ' רק אחרי קביעת מועד') + '. הפרסום מתבצע בשרת גם כשאינך מחובר, ומפרסם בדיוק את ההרכב שאושר.</div>';
+  }
+  if (st === 'published') h += '<div class="small muted" style="margin-top:6px">לביטול שחקן: החלפה במסך הרישום. השחקנים יראו שההרכב עודכן ומתי.</div>';
+  if (st !== 'cancelled') h += b('cancel', st === 'published' ? 'ביטול הפרסום והסתרת ההרכב' : 'ביטול ההגרלה', 'danger');
+  else h += '<div class="small muted" style="margin-top:6px">ההגרלה מבוטלת ואינה מוצגת לשחקנים. להגרלה חדשה: בצע הגרלה ושמור.</div>';
+  return card('פרסום ההרכבים', h + hist, 'cal');
+}
+var PACT = { saved: 'הרכב נשמר (טיוטה)', approved: 'אושר סופית', scheduled: 'תוזמן לפרסום', rescheduled: 'מועד הפרסום שונה', unscheduled: 'הפרסום המתוזמן בוטל', published: 'פורסם', updated: 'הרכב עודכן', reset: 'הוחזר לטיוטה', blocked: 'הפרסום נעצר', cancelled: 'בוטל' };
+function drawHistHtml() {
+  var rows = [];
+  S.evenings.forEach(function (e) { ((e.pub && e.pub.history) || []).forEach(function (x) { rows.push({ at: x.at, date: e.date, a: x.action, by: x.by, d: x.detail }); }); });
+  rows.sort(function (a, b) { return a.at < b.at ? 1 : -1; });
+  if (!rows.length) return '<p class="muted">עדיין אין היסטוריה.</p>';
+  return rows.slice(0, 80).map(function (r) {
+    var x = r.d, t = PACT[r.a] || r.a, more = '';
+    if (r.a === 'saved' && x) more = ' · פער ' + fx(x.gap) + ' · ' + x.players + ' שחקנים';
+    else if ((r.a === 'scheduled' || r.a === 'rescheduled') && x && x.publishAt) more = ': ' + fil(x.publishAt);
+    else if (r.a === 'updated' && x) more = ': ' + esc(pn(x.out)) + ' ← ' + esc(pn(x['in']));
+    else if (typeof x === 'string') more = ' · ' + esc(x);
+    return '<div class="frow" style="align-items:flex-start"><span><b>' + t + '</b>' + more + '<div class="small muted">ערב ' + fdate(r.date) + ' · ' + (r.by === 'server' ? 'אוטומטי' : 'מנהל') + '</div></span><span class="small muted">' + fil(r.at) + '</span></div>';
+  }).join('');
+}
 function vHome() {
   var ev = nextEv(), h = '';
   h += card('המשחק הקרוב', ev ? nextBlock(ev) : '<p class="muted">עדיין לא נקבע משחק קרוב.</p>' + (isAdmin() ? '<button class="btn block" data-act="newEv">קבע משחק חדש</button>' : ''), 'cal');
-  if (ev) h += card('הקבוצות שהוגרלו', ev.teams.length ? teamsBlock(ev) : '<p class="muted">הקבוצות טרם הוגרלו.</p>', 'users');
+  if (ev) h += pubHome(ev);
   var lp = lastPlayed(); if (lp) h += card('תוצאות הערב האחרון', lastBlock(lp), 'ball');
   h += card('מלכי השערים והבישולים', kingsBlock(), 'trophy');
   h += card('טבלת ניצחונות מצטברת', winsTable(8) + '<button class="btn sec sm block" style="margin-top:10px" data-act="goStats" data-s="wins">לטבלה המלאה</button>', 'chart');
@@ -248,6 +316,11 @@ function lastActionText(ev) {
 var CLK = { run: false, left: 600, total: 600, end: 0 }; try { var c0 = JSON.parse(localStorage.getItem('fl_clk') || 'null'); if (c0) { CLK = c0; if (CLK.run) CLK.left = Math.max(0, Math.round((CLK.end - Date.now()) / 1000)); } } catch (e) { }
 function clkSave() { try { localStorage.setItem('fl_clk', JSON.stringify(CLK)); } catch (e) { } }
 function clkTxt() { var l = Math.max(0, CLK.left); return Math.floor(l / 60) + ':' + ('0' + (l % 60)).slice(-2); }
+setInterval(function () { // ספירה לאחור לחשיפת ההרכבים: לפי שעון השרת. בסיומה נטען המצב מהשרת עד שההרכבים מגיעים
+  var el = document.getElementById('cd'); if (!el) return;
+  var left = Date.parse(el.dataset.at) - snow(); el.textContent = cdText(el.dataset.at);
+  if (left <= 0 && Date.now() - CDLOAD > 2000) { CDLOAD = Date.now(); load(); }
+}, 1000);
 setInterval(function () {
   if (!CLK.run) return; CLK.left = Math.max(0, Math.round((CLK.end - Date.now()) / 1000));
   var el = document.getElementById('clk'); if (el) el.textContent = clkTxt();
@@ -365,6 +438,7 @@ function vDraw() {
   if (!ups.length) return card('', '<p class="muted">אין משחק קרוב. קבע משחק כדי להגריל קבוצות.</p><button class="btn block" data-act="newEv">קבע משחק חדש</button>');
   var ev = evOf(D.evId); if (!ev || ev.status !== 'upcoming') { ev = ups[0]; D.evId = ev.id; D.sel = null; D.res = null; }
   if (ups.length > 1) h += '<div class="seg">' + ups.map(function (e) { return '<button class="' + (e.id === ev.id ? 'on' : '') + '" data-act="drawEv" data-ev="' + e.id + '">' + fdate(e.date).slice(0, 5) + '</button>'; }).join('') + '</div>';
+  h += pubCard(ev);
   var act = S.players.filter(function (p) { return p.active; });
   if (!D.sel) { D.sel = {}; act.forEach(function (p) { if (ev.attendance[p.id] === 'yes') D.sel[p.id] = 1; }); }
   var ids = act.filter(function (p) { return D.sel[p.id]; }).map(function (p) { return p.id; });
@@ -436,7 +510,7 @@ function drawResult(ev) {
   C.METRICS.forEach(function (m, mi) { var j = EN.MK.indexOf(m[0]); cm += '<div class="cmp"><div class="lab">' + m[1] + '</div>' + T.map(function (t, i) { var av = E.means[i][j]; return '<div class="b"><div class="bar"><i style="width:' + (av * 20) + '%;background:' + tcol(D.colors[i]) + '"></i></div><span>' + av.toFixed(1) + '</span></div>'; }).join('') + '</div>'; });
   cm = cm.replace('</div>', '</div>' + '<div class="cmp"><div class="lab">ציון כוח כולל (מתוך 100)</div>' + T.map(function (t, i) { return '<div class="b"><div class="bar"><i style="width:' + sc[i] + '%;background:' + tcol(D.colors[i]) + '"></i></div><span>' + fx(sc[i]) + '</span></div>'; }).join('') + '</div>');
   h += card('השוואת כוחות (ממוצע לשחקן)', cm, 'chart');
-  h += '<div class="grid2"><button class="btn sec" data-act="reColors">הגרלת צבעים מחדש</button><button class="btn sec" data-act="doShuffle">ערבוב חוזר (הרכב שונה)</button></div><div class="grid2" style="margin-top:8px"><button class="btn sec" data-act="doDraw">אופטימיזציה מחדש לכולם</button>' + (D.flex ? '<button class="btn sec" data-act="flexOff">חזרה לאופטימלי בלבד</button>' : '<button class="btn sec" data-act="flexOn">אישור חלוקה קרובה לאופטימלית</button>') + '</div><div class="grid2" style="margin-top:8px"><button class="btn sec" data-act="copyDraw">העתקה</button><button class="btn sec" data-act="shareDraw">שיתוף בוואטסאפ</button></div><div class="grid2" style="margin-top:8px"><button class="btn" data-act="saveDraw">שמירת ההרכבים</button><span></span></div><div class="small muted center" style="margin-top:8px">בשיתוף לא נחשפים דירוגים.</div>';
+  h += '<div class="grid2"><button class="btn sec" data-act="reColors">הגרלת צבעים מחדש</button><button class="btn sec" data-act="doShuffle">ערבוב חוזר (הרכב שונה)</button></div><div class="grid2" style="margin-top:8px"><button class="btn sec" data-act="doDraw">אופטימיזציה מחדש לכולם</button>' + (D.flex ? '<button class="btn sec" data-act="flexOff">חזרה לאופטימלי בלבד</button>' : '<button class="btn sec" data-act="flexOn">אישור חלוקה קרובה לאופטימלית</button>') + '</div><div class="grid2" style="margin-top:8px"><button class="btn sec" data-act="copyDraw">העתקה</button><button class="btn sec" data-act="shareDraw">שיתוף בוואטסאפ</button></div><div class="grid2" style="margin-top:8px"><button class="btn" data-act="saveDraw">שמירת ההרכבים כטיוטה</button><span></span></div><div class="small muted center" style="margin-top:8px">בשיתוף לא נחשפים דירוגים.</div>';
   return h;
 }
 function pendHtml() {
@@ -646,6 +720,7 @@ function modalHtml() {
   if (M.t === 'paste') return modal('הדבקת רשימת משתתפים', pasteHtml());
   if (M.t === 'cmpl') { var ms = missing(M.id); return modal('השלמת מדדים: ' + esc(pn(M.id)), '<p class="small muted">המדדים הבאים לא ידועים (לא אפס). סמן את מה שידוע לך, ואת השאר אפשר להשלים בהמשך. דירוגים קיימים לא משתנים.</p>' + starForm(U.f.m, ms) + '<div class="grid2" style="margin-top:12px"><button class="btn sec" data-act="cmplClose">השלמה בהמשך</button><button class="btn" data-act="cmplSave" data-id="' + M.id + '">שמירה</button></div>'); }
   if (M.t === 'newp') return modal('שחקן חדש', '<label class="f">שם</label><input type="text" id="pst_name" value="' + esc(M.name) + '"><p class="small muted">דירוג כללי הוא חובה. שאר המדדים אופציונליים, מה שלא יסומן יישמר כ״לא ידוע״ ואפשר להשלים בהמשך.</p>' + starForm(U.f.m, ['general']) + '<label class="f">מדדים נוספים (אופציונלי)</label>' + starForm(U.f.m, ['attack', 'defense', 'fitness', 'control', 'passing']) + '<div class="grid2" style="margin-top:12px"><button class="btn sec" data-act="newpSave" data-q="1">שמירה עם דירוג כללי בלבד</button><button class="btn" data-act="newpSave">שמירת שחקן</button></div><button class="btn sec block" style="margin-top:8px" data-act="newpBack">חזרה</button>');
+  if (M.t === 'drawHist') return modal('היסטוריית הגרלות', drawHistHtml());
   if (M.t === 'exc') return modal('חריגה מהכללים', '<p>ההרכב שהוגרל חורג מהמגבלות, ולא נמצאה חלוקה חוקית. אין שינוי בדירוגים. לשמירה נדרש אישור מפורש שלך לכל חריגה:</p>' + M.viol.map(function (x) { return '<div class="warn err">' + esc(x.text) + '</div>'; }).join('') + '<div class="grid2" style="margin-top:12px"><button class="btn sec" data-act="close">חזרה להגרלה</button><button class="btn danger" data-act="approveExc">אישור חריגה ושמירה</button></div>');
   return '';
 }
@@ -754,6 +829,20 @@ var A = {
   pendSuggApply: function () { var P = U.draw.pend; if (!P || !P.sugg) return; P.teams = P.sugg.teams; P.sugg = null; P.suggTried = false; P.title += ' + תיקון מינימלי'; render(); },
   copyDraw: function () { var D = U.draw; copy(drawText(evOf(D.evId), D.res.teams, D.colors)); },
   shareDraw: function () { var D = U.draw; wa(drawText(evOf(D.evId), D.res.teams, D.colors)); },
+  pubDo: function (d) {
+    var ev = evOf(d.ev), a = d.a, pb = ev && ev.pub;
+    if (a === 'cancel' && !confirm(pb && pb.state === 'published' ? 'לבטל את הפרסום? ההרכב יוסתר מהשחקנים.' : 'לבטל את ההגרלה?')) return;
+    if (a === 'publish_now' && !confirm('לפרסם עכשיו את ההרכבים לכל השחקנים?')) return;
+    if (a === 'approve' && !confirm('לאשר סופית? אחרי האישור אפשר לתזמן או לפרסם. שינוי הרכב יחזיר לטיוטה.')) return;
+    mut('POST', '/api/evenings/' + d.ev + '/publication', { action: a }, { approve: 'ההגרלה אושרה סופית', publish_now: 'ההרכבים פורסמו', unschedule: 'הפרסום המתוזמן בוטל', cancel: 'בוטל' }[a]);
+  },
+  pubSched: function (d) {
+    var date = U.f.pd || (evOf(d.ev).pub.publishAtLocal || {}).date || evOf(d.ev).date, time = U.f.pt || (evOf(d.ev).pub.publishAtLocal || {}).time;
+    if (!date || !time) { toast('יש לבחור תאריך ושעה', true); return; }
+    mut('POST', '/api/evenings/' + d.ev + '/publication', { action: 'schedule', date: date, time: time }, 'מועד הפרסום נקבע');
+  },
+  drawHist: function () { U.modal = { t: 'drawHist' }; render(); },
+  shareTeams: function (d) { var ev = evOf(d.ev); wa(drawText(ev, ev.teams.map(function (t) { return t.pids; }), ev.teams.map(function (t) { return t.color; })) + '\n\nההרכבים נקבעו בהגרלה שוויונית לפי נתוני הליגה.'); },
   saveDraw: function () {
     var D = U.draw, Rm = {}; S.players.forEach(function (p) { Rm[p.id] = R(p.id); });
     var viol = C.violations(Rm, D.res.teams).map(function (v) { return { code: D.colors[v.team] + ':' + v.level, text: 'בקבוצה ' + D.colors[v.team] + ' יש ' + v.count + ' שחקנים בדירוג ' + v.level }; });
@@ -768,7 +857,7 @@ var A = {
     var D = U.draw, e = D.res.eng, meta = e ? { method: e.method, complete: !!e.complete, leaves: e.leaves, legal: e.legal == null ? undefined : e.legal, ms: e.ms, estPartitions: e.estPartitions } : {};
     var body = { teams: D.res.teams.map(function (t, i) { return { color: D.colors[i], pids: t }; }), approvedExceptions: codes, meta: meta };
     mut('POST', '/api/evenings/' + D.evId + '/teams', body, 'ההרכבים נשמרו').then(function (r) {
-      if (r && r.status === 200) { U.rec.evId = D.evId; U.sub.games = 'record'; D.res = null; D.pend = null; render(); }
+      if (r && r.status === 200) { U.rec.evId = D.evId; D.res = null; D.pend = null; render(); }
     });
   },
   clkToggle: function () { if (CLK.run) { CLK.left = Math.max(0, Math.round((CLK.end - Date.now()) / 1000)); CLK.run = false; } else { if (CLK.left <= 0) CLK.left = CLK.total; CLK.end = Date.now() + CLK.left * 1000; CLK.run = true; } clkSave(); render(); },

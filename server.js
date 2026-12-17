@@ -49,6 +49,8 @@ const SRV = http.createServer((req, res) => {
     res.end(JSON.stringify(r.data));
   });
 });
+// פרסום מתוזמן: בנוסף לבדיקה בכל בקשה, טיימר מפרסם בזמן גם כשאיש אינו מחובר. אין שירות חיצוני. המועד נשמר ב-SQLite ולכן שורד הפעלה מחדש
+setInterval(() => { try { if (Core.tick(db)) save(); } catch (e) { console.error(e); } }, 10000).unref();
 SRV.keepAliveTimeout = 65000; SRV.headersTimeout = 70000;
 SRV.listen(PORT, () => {
   console.log('http://localhost:' + PORT);

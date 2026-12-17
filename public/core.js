@@ -36,7 +36,9 @@
 
   function E(s, m) { var e = new Error(m); e.status = s; return e; }
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
-  function now() { return new Date().toISOString(); }
+  var CLOCK = null; // שעון להזרקה בבדיקות בלבד
+  function nowMs() { return CLOCK != null ? CLOCK : Date.now(); }
+  function now() { return new Date(nowMs()).toISOString(); }
   function randKey(n) {
     var a = new Uint8Array(n), c = (typeof crypto !== 'undefined' && crypto.getRandomValues) ? crypto : require('crypto').webcrypto;
     c.getRandomValues(a);
@@ -359,17 +361,57 @@
     return err;
   }
 
+
+  /* ---------- פרסום מתוזמן של הרכבים ----------
+     מצבים: draft (טיוטה, מנהל בלבד), approved (מאושרת, טרם פורסמה), scheduled (מתוזמנת), published (גלויה לכולם), cancelled (מבוטלת).
+     ערב בלי ev.pub (נתונים ישנים או ערב שהסתיים) נחשב מפורסם. החשיפה נאכפת בשרת לפי שעון השרת בכל בקשה, ללא תלות במנהל או בשירות חיצוני. */
+  var TZ = 'Asia/Jerusalem';
+  function ilParts(ms) {
+    var f = new Intl.DateTimeFormat('en-US', { timeZone: TZ, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(new Date(ms)), o = {};
+    f.forEach(function (x) { o[x.type] = x.value; }); return o;
+  }
+  function ilOffsetMs(ms) { var o = ilParts(ms); return Date.UTC(+o.year, +o.month - 1, +o.day, +o.hour, +o.minute, +o.second) - Math.floor(ms / 1000) * 1000; }
+  // תאריך ושעה בשעון ישראל (כולל שעון קיץ) ל-UTC. מחזיר null לערך לא תקין או לשעה שאינה קיימת (מעבר שעון)
+  function ilToUtc(date, time) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date || '')), t = /^(\d{2}):(\d{2})$/.exec(String(time || '')); if (!m || !t) return null;
+    var guess = Date.UTC(+m[1], +m[2] - 1, +m[3], +t[1], +t[2]), u = guess - ilOffsetMs(guess); u = guess - ilOffsetMs(u);
+    var o = ilParts(u); if (o.year !== m[1] || o.month !== m[2] || o.day !== m[3] || o.hour !== t[1] || o.minute !== t[2]) return null;
+    return u;
+  }
+  function lineupKey(ev) { return (ev.teams || []).map(function (t) { return t.color + ':' + t.pids.slice().sort().join(','); }).join('|'); }
+  function pubLog(ev, action, by, detail) { var p = ev.pub; p.history = p.history || []; p.history.push({ at: now(), action: action, by: by, detail: detail || null }); if (p.history.length > 100) p.history.shift(); }
+  function newPub(ev) { var old = ev.pub && ev.pub.history || []; return { state: 'draft', createdAt: now(), history: old.slice(-99) }; }
+  function isHidden(ev) { return !!(ev.pub && ev.pub.state !== 'published'); }
+  // פרסום אוטומטי: מזהה שמועד הפרסום הגיע ומפרסם בדיוק את ההרכב שאושר. בלי הגרלה חדשה. נקרא בתחילת כל בקשה וגם מטיימר השרת
+  function tick(db) {
+    var ch = false, t = nowMs();
+    db.evenings.forEach(function (ev) {
+      var p = ev.pub; if (!p || p.state !== 'scheduled' || !p.publishAt || Date.parse(p.publishAt) > t) return;
+      if (!ev.teams || !ev.teams.length || p.approvedKey !== lineupKey(ev)) { p.state = 'draft'; delete p.approvedKey; pubLog(ev, 'blocked', 'server', 'הפרסום נעצר: ההרכב שונה מהמאושר. נדרש אישור מחדש'); }
+      else { p.state = 'published'; p.publishedAt = now(); p.publishedBy = 'auto'; pubLog(ev, 'published', 'server', 'פורסם אוטומטית במועד שנקבע'); }
+      ch = true;
+    });
+    if (ch) db.rev++;
+    return ch;
+  }
+
   /* ---------- מצב ציבורי לפי הרשאה ---------- */
   function publicState(db, who) {
     var admin = who.role === 'admin';
     var s = {
-      rev: db.rev, me: { role: who.role, pid: who.pid || null },
+      rev: db.rev, serverNow: nowMs(), me: { role: who.role, pid: who.pid || null },
       players: db.players.map(function (p) { var o = { id: p.id, name: p.name, active: p.active, traits: p.traits }; if (admin) o.key = p.key; return o; }),
       official: db.official,
       settings: Eng.normalizeSettings(db.settings),
       ratingHistory: db.ratingHistory,
       evenings: db.evenings.map(function (e) {
         var o = clone(e); delete o.log; delete o.base; o.mvpCounts = tally(e.mvp); delete o.mvp; if (!admin) delete o.prediction;
+        if (!admin) { // חשיפה לפי מצב הפרסום. הרכב שטרם פורסם אינו יוצא מהשרת בשום תשובה
+          var pb = e.pub; delete o.pub;
+          if (pb && pb.state === 'published') o.pub = { state: 'published', publishedAt: pb.publishedAt, updatedAt: pb.updatedAt || null, updates: (pb.updates || []).slice(-5) };
+          else if (pb && pb.state === 'scheduled') o.pub = { state: 'scheduled', publishAt: pb.publishAt };
+          if (pb && pb.state !== 'published') { o.teams = []; ['draw', 'ratingSnapshot', 'ratingSnapshotSource', 'exceptions', 'lineupHistory', 'matches'].forEach(function (k) { delete o[k]; }); o.stats = {}; o.mvpCounts = {}; }
+        }
         if (admin) { o.mvp = e.mvp; var last = null; for (var i = e.log.length - 1; i >= 0; i--) if (!e.log[i].undone) { last = e.log[i]; break; } o.lastAction = last; o.events = e.log.filter(function (a) { return LIVE[a.kind]; }).slice(-80); o.lineupHistory = e.lineupHistory || []; }
         else if (who.pid) o.myVote = e.mvp[who.pid] || null;
         return o;
@@ -382,7 +424,7 @@
   }
 
   /* ---------- נתיבי API ---------- */
-  function handle(db, method, url, key, body) {
+  function handleCore(db, method, url, key, body) {
     try {
       var who = auth(db, key), path = url.split('?')[0], m; body = body || {};
       if (!who) throw E(401, 'הקישור אינו מזוהה, בוטל, או שהשחקן אינו פעיל');
@@ -463,6 +505,7 @@
           var teams = body.teams; if (!Array.isArray(teams) || teams.length < 2 || teams.length > 6) throw E(400, 'מספר קבוצות לא תקין');
           var seenP = {}; teams.forEach(function (t) { if (!t.color || !Array.isArray(t.pids)) throw E(400, 'קבוצה לא תקינה'); t.pids.forEach(function (x) { getPl(x); if (!db.official[x]) throw E(400, 'לשחקן אין דירוג'); if (seenP[x]) throw E(400, 'שחקן מופיע פעמיים'); seenP[x] = 1; }); });
           if (ev.status !== 'upcoming') throw E(409, 'הערב כבר הסתיים. אי אפשר להחליף הרכבים, כדי לא למחוק תוצאות היסטוריות.');
+          if (ev.pub && ev.pub.state === 'published') throw E(409, 'ההרכבים כבר פורסמו לשחקנים. לשינוי נקודתי יש להחליף שחקן, ולהגרלה חדשה יש לבטל קודם את הפרסום.');
           var hasRes = ev.teams.some(function (t) { return (t.wins || 0) + (t.losses || 0) + (t.draws || 0) > 0; }) || Object.keys(ev.stats).some(function (x) { return ev.stats[x].goals || ev.stats[x].assists; });
           if (hasRes) throw E(409, 'כבר נרשמו תוצאות בערב הזה. אי אפשר להחליף הרכבים ולמחוק אותן.');
           // אכיפת מגבלות גם בשרת: חריגה נשמרת רק באישור מפורש של המנהל, לכל חריגה בנפרד
@@ -483,7 +526,33 @@
           ev.stats = {}; ev.log = []; ev.mvp = {}; delete ev.base; lineupLog(ev, 'draw', { gap: ev.draw.gap });
           try { ev.prediction = perfPredict(db, teams.map(function (t) { return t.pids; })); } catch (e) { delete ev.prediction; } // תיעוד התחזית כפי שהוצגה בעת ההגרלה
           Object.keys(seenP).forEach(function (x) { ev.attendance[x] = 'yes'; });
+          ev.pub = newPub(ev); pubLog(ev, 'saved', 'admin', { gap: ev.draw.gap, k: ev.draw.k, players: Object.keys(seenP).length }); // נשמר כטיוטה: גלוי למנהל בלבד עד אישור ופרסום
           return done();
+        }
+        if (method === 'POST' && sub === '/publication') { // מחזור החיים של פרסום ההרכב: אישור, תזמון, שינוי מועד, פרסום מיידי, ביטול
+          needAdmin(); var pb = ev.pub; if (!pb || !ev.teams.length) throw E(409, 'אין הרכב שמור לערב הזה');
+          var act = String(body.action || ''), st = pb.state;
+          if (act === 'approve') {
+            if (st !== 'draft') throw E(409, 'ניתן לאשר רק הרכב במצב טיוטה');
+            pb.state = 'approved'; pb.approvedAt = now(); pb.approvedKey = lineupKey(ev); pubLog(ev, 'approved', 'admin'); return done();
+          }
+          if (act === 'schedule') {
+            if (st !== 'approved' && st !== 'scheduled') throw E(409, 'יש לאשר את ההרכב סופית לפני קביעת מועד פרסום');
+            var ms = ilToUtc(body.date, body.time); if (ms == null) throw E(400, 'תאריך או שעה לא תקינים');
+            if (ms <= nowMs() + 30000) throw E(400, 'מועד הפרסום חייב להיות בעתיד');
+            if (ms > nowMs() + 366 * 86400000) throw E(400, 'מועד הפרסום רחוק מדי');
+            var was = st === 'scheduled' ? pb.publishAt : null;
+            pb.publishAt = new Date(ms).toISOString(); pb.publishAtLocal = { date: body.date, time: body.time }; pb.state = 'scheduled';
+            pubLog(ev, was ? 'rescheduled' : 'scheduled', 'admin', { publishAt: pb.publishAt, was: was }); return done();
+          }
+          if (act === 'unschedule') { if (st !== 'scheduled') throw E(409, 'אין פרסום מתוזמן'); pb.state = 'approved'; pubLog(ev, 'unscheduled', 'admin', { was: pb.publishAt }); return done(); }
+          if (act === 'publish_now') {
+            if (st !== 'approved' && st !== 'scheduled') throw E(409, 'יש לאשר את ההרכב סופית לפני הפרסום');
+            if (pb.approvedKey !== lineupKey(ev)) throw E(409, 'ההרכב שונה אחרי האישור. יש לאשר מחדש');
+            pb.state = 'published'; pb.publishedAt = now(); pb.publishedBy = 'admin'; pubLog(ev, 'published', 'admin', 'פרסום מיידי'); return done();
+          }
+          if (act === 'cancel') { if (st === 'cancelled') throw E(409, 'ההגרלה כבר מבוטלת'); pb.state = 'cancelled'; pb.cancelledAt = now(); pubLog(ev, 'cancelled', 'admin', st === 'published' ? 'הפרסום בוטל וההרכב הוסתר מהשחקנים' : null); return done(); }
+          throw E(400, 'פעולה לא מוכרת');
         }
         if (method === 'POST' && sub === '/substitute') { // החלפת שחקן בהרכב שמור (ביטול השתתפות): שומר על שאר ההרכב, התוצאות וההיסטוריה
           needAdmin(); if (dup(ev, body.reqId)) return { status: 200, data: { state: publicState(db, who) } };
@@ -501,6 +570,11 @@
           if (need.length) { tOut.pids[tOut.pids.indexOf(body['in'])] = body.out; if (snapOut) ev.ratingSnapshot[body.out] = snapOut; delete ev.ratingSnapshot[body['in']]; delete ev.ratingSnapshotSource[body['in']]; ev.attendance[body['in']] = undefined; delete ev.attendance[body['in']]; throw E(422, 'ההחלפה יוצרת חריגה מהמגבלות ודורשת אישור מנהל מפורש: ' + need.join(', ')); }
           ev.exceptions = (ev.exceptions || []).filter(function (x) { return nv.indexOf(x.code) >= 0 || x.code.indexOf(':') < 0 || x.code.indexOf('style:') === 0; }); nv.forEach(function (c) { if (!ev.exceptions.some(function (x) { return x.code === c; })) ev.exceptions.push({ code: c, approvedAt: now() }); });
           ev.log.push({ id: ++db.seq, ts: now(), kind: 'sub', out: body.out, 'in': body['in'], undone: true }); lineupLog(ev, 'substitute', { out: body.out, 'in': body['in'] });
+          if (ev.pub) {
+            var pbs = ev.pub;
+            if (pbs.state === 'published') { pbs.updatedAt = now(); pbs.updates = (pbs.updates || []).concat([{ at: pbs.updatedAt, out: body.out, 'in': body['in'] }]).slice(-20); pubLog(ev, 'updated', 'admin', { out: body.out, 'in': body['in'] }); }
+            else if (pbs.state === 'approved' || pbs.state === 'scheduled') { pbs.state = 'draft'; delete pbs.approvedKey; pubLog(ev, 'reset', 'admin', 'ההרכב שונה אחרי האישור: נדרש אישור מחדש. הפרסום המתוזמן בוטל'); }
+          }
           mark(ev, body.reqId); return done();
         }
         if (method === 'POST' && sub === '/matches') { // סדר משחקים בערב: לוח סבב בין הקבוצות ותוצאות משחק בודדות (נרשמות רק על ידי המנהל)
@@ -553,7 +627,7 @@
           if (lastA) { lastA.undone = true; var cu = computeLive(ev); if (cu.negative.length) { lastA.undone = false; throw E(409, 'הביטול יוצר ערך שלילי'); } applyLive(ev, cu); }
           mark(ev, body.reqId); return done();
         }
-        if (method === 'POST' && sub === '/status') { needAdmin(); if (body.status !== 'played' && body.status !== 'upcoming') throw E(400, 'סטטוס לא תקין'); ev.status = body.status; return done(); }
+        if (method === 'POST' && sub === '/status') { needAdmin(); if (body.status !== 'played' && body.status !== 'upcoming') throw E(400, 'סטטוס לא תקין'); if (body.status === 'played' && ev.pub && (ev.pub.state === 'draft' || ev.pub.state === 'approved' || ev.pub.state === 'scheduled')) throw E(409, 'יש לפרסם את ההרכבים או לבטל אותם לפני סיום הערב'); ev.status = body.status; return done(); }
         if (method === 'POST' && sub === '/mvp') {
           if (admin) throw E(403, 'הצבעה לשחקנים בלבד');
           var part = participants(ev);
@@ -612,5 +686,12 @@
     }
   }
 
-  Object.assign(root, { perfOf: perfOf, perfPredict: perfPredict, auth: auth, METRICS: METRICS, MKEYS: MKEYS, COLORS: COLORS, SEED_EVENING: SEED_EVENING, newDb: newDb, ensureSeed: ensureSeed, handle: handle, computeStats: computeStats, suggestRatings: suggestRatings, makeDraw: makeDraw, effRatings: effRatings, evalTeams: evalTeams, teamScore: teamScore, DRAW_W: DRAW_W, violations: violations, globalConflict: globalConflict, drawColors: drawColors, participants: participants, tally: tally, validateDb: validateDb, currentEvening: currentEvening });
+
+  function handle(db, method, url, key, body) {
+    var t = tick(db), r = handleCore(db, method, url, key, body);
+    if (t && r) r.save = true;
+    return r;
+  }
+
+  Object.assign(root, { tick: tick, setClock: function (ms) { CLOCK = ms == null ? null : +ms; }, ilToUtc: ilToUtc, lineupKey: lineupKey, perfOf: perfOf, perfPredict: perfPredict, auth: auth, METRICS: METRICS, MKEYS: MKEYS, COLORS: COLORS, SEED_EVENING: SEED_EVENING, newDb: newDb, ensureSeed: ensureSeed, handle: handle, computeStats: computeStats, suggestRatings: suggestRatings, makeDraw: makeDraw, effRatings: effRatings, evalTeams: evalTeams, teamScore: teamScore, DRAW_W: DRAW_W, violations: violations, globalConflict: globalConflict, drawColors: drawColors, participants: participants, tally: tally, validateDb: validateDb, currentEvening: currentEvening });
 })(typeof module !== 'undefined' && module.exports ? module.exports : (window.Core = {}));

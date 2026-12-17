@@ -40,6 +40,7 @@ r = call(A, 'POST', '/api/evenings/' + ev.id + '/teams', { teams: [{ color: 'א�
 ok(r.status === 200 || r.status === 422, 'הרכבים נשלחו (' + r.status + ')');
 if (r.status === 422) r = call(A, 'POST', '/api/evenings/' + ev.id + '/teams', { teams: [{ color: 'אדומים', pids: ids.slice(0, 5) }, { color: 'כחולים', pids: ids.slice(5, 10) }, { color: 'ירוקים', pids: ids.slice(10, 15) }], approvedExceptions: (r.data.error.match(/(אדומים|כחולים|ירוקים)[^;]*/g) || []).length ? ['size'].concat(['5', '4'].flatMap(l => ['אדומים', 'כחולים', 'ירוקים'].map(c => c + ':' + l))) : [] });
 ok(r.status === 200, 'הרכבים נשמרו ' + (r.data.error || ''));
+call(A, 'POST', '/api/evenings/' + ev.id + '/publication', { action: 'approve' }); call(A, 'POST', '/api/evenings/' + ev.id + '/publication', { action: 'publish_now' });
 const evA = call(A, 'GET', '/api/state').data.evenings.find(e => e.id === ev.id), evP = call(pk, 'GET', '/api/state').data.evenings.find(e => e.id === ev.id);
 ok(evA.prediction && evA.prediction.ok && evA.prediction.teams.length === 3 && evA.prediction.at, 'תחזית נשמרה בהגרלה עם חותמת זמן');
 ok(evP.prediction === undefined, 'שחקן אינו רואה את התחזית');
