@@ -864,7 +864,7 @@ var A = {
   rekey: function (d) { if (!confirm('להנפיק קישור חדש? הקישור הישן יפסיק לעבוד מיד.')) return; mut('POST', '/api/players/' + d.id + '/rekey', {}, 'הונפק קישור חדש. יש לשלוח אותו לשחקן'); },
   logout: function () {
     if (PEND.length && !confirm('יש ' + PEND.length + ' פעולות שעדיין לא נשלחו ויאבדו. להמשיך?')) return;
-    PEND = []; savePend(); try { localStorage.removeItem('fl_key'); } catch (e) { }
+    PEND = []; savePend(); try { localStorage.removeItem('fl_key'); history.replaceState(null, '', location.pathname); } catch (e) { }
     KEY = null; S = null; U.modal = null; U.f.m = null; U.tab = 'home'; LOGIN_ERR = DEMO ? '' : 'התנתקת. כדי להיכנס שוב יש לפתוח את הקישור האישי שלך.'; render();
   },
   mvp: function (d) { mut('POST', '/api/evenings/' + d.ev + '/mvp', { candidate: d.id }, 'ההצבעה נשמרה'); },
@@ -921,7 +921,7 @@ document.addEventListener('change', function (e) {
 (function init() {
   if (!DEMO) {
     var m = location.search.match(/[?&]k=([^&]+)/);
-    try { if (m) { localStorage.setItem('fl_key', m[1]); history.replaceState(null, '', location.pathname); } KEY = localStorage.getItem('fl_key'); } catch (e) { KEY = m ? m[1] : null; }
+    try { if (m) { localStorage.setItem('fl_key', m[1]); } KEY = localStorage.getItem('fl_key'); } catch (e) { KEY = m ? m[1] : null; }
     if (!KEY) { render(); return; }
     load().then(flush);
     setInterval(function () {
