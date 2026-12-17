@@ -3,6 +3,7 @@
  *
  * סדר העדיפויות (מוטמע בפונקציית העלות, כל שלב חשוב מכל מה שמתחתיו):
  *   0. מגבלות קשיחות (5 כוכבים, 4 כוכבים, העדפות שהוגדרו כקשיחות)
+ *   0.5 ספי איזון: הפער המצטבר במדד בודד בין שתי קבוצות (בקנה מידה של חמישה שחקנים) עד metricCap נקודות (ברירת מחדל 3)
  *   1. פער בציון המשוקלל בין הקבוצה החזקה לחלשה (בקפיצות של רבע נקודה)
  *   2. חוסר איזון בכל אחד מששת המדדים בנפרד (סכום טווחי הממוצעים, בקפיצות של 0.1)
  *   3. העדפות סגנון משחק גמישות
@@ -12,6 +13,8 @@
 (function (root) {
   'use strict';
   var MK = ['general', 'attack', 'defense', 'fitness', 'control', 'passing'];
+  var VERSION = 'engine-3'; // 3: חצאי כוכבים וספי איזון למדד בודד. נשמר עם כל הגרלה
+  var DEFAULT_CAP = 3;
   var NF = 14; // דגלי שחקן: 0 כושר נמוך, 1 כושר גבוה, 2 מחזיק בכדור, 3 הגנתי, 4 התקפי, 5 מוסר, 6 חלוץ, 7 מתקשה לחזור, 8..13 חולשה בכל מדד
   var DEFAULT_WEIGHTS = { general: 30, fitness: 20, attack: 15, defense: 15, passing: 15, control: 5 };
   var STYLE_DEFS = [
@@ -23,7 +26,7 @@
     { id: 'slowBackDef', label: 'שחקן שמתקשה לחזור להגנה יחד עם שחקן הגנתי', enabled: true, mode: 'soft', weight: 2 },
     { id: 'weakCluster', label: 'מניעת ריכוז חולשות דומות באותה קבוצה', enabled: true, mode: 'soft', weight: 2 }
   ];
-  function defaultSettings() { return { weights: JSON.parse(JSON.stringify(DEFAULT_WEIGHTS)), flex: 0, styles: JSON.parse(JSON.stringify(STYLE_DEFS)) }; }
+  function defaultSettings() { return { weights: JSON.parse(JSON.stringify(DEFAULT_WEIGHTS)), flex: 0, metricCap: DEFAULT_CAP, styles: JSON.parse(JSON.stringify(STYLE_DEFS)) }; }
   function normalizeSettings(raw) {
     var d = defaultSettings(); raw = raw || {};
     if (raw.weights) {
@@ -31,6 +34,7 @@
       if (Math.abs(sum - 100) > 1e-6) throw new Error('סכום המשקלים חייב להיות 100% (כרגע ' + sum + '%)');
     }
     if (raw.flex != null) { if (raw.flex !== 0 && raw.flex !== 1) throw new Error('ערך גמישות לא תקין'); d.flex = raw.flex; }
+    if (raw.metricCap != null) { var mc = Number(raw.metricCap); if (!(mc >= 0 && mc <= 20)) throw new Error('סף איזון לא תקין'); d.metricCap = mc; }
     if (raw.styles) d.styles.forEach(function (s) {
       var r = raw.styles.filter(function (x) { return x.id === s.id; })[0]; if (!r) return;
       if (r.enabled != null) s.enabled = !!r.enabled;
@@ -61,7 +65,7 @@
       c.pidx[id] = i; var r = inp.ratings[id], sc = 0;
       MK.forEach(function (key, j) { c.m[i * 6 + j] = r[key]; sc += st.weights[key] * r[key] / 5; });
       c.adj[i] = (inp.adj && inp.adj[id]) || 0; c.score[i] = sc + c.adj[i]; c.flags.push(flagsOf(r, inp.traits && inp.traits[id]));
-      c.lvl[i] = r.general === 5 ? 5 : r.general === 4 ? 4 : 0;
+      c.lvl[i] = levelOf(r.general);
     });
     if (inp.prevTeams && inp.prevTeams.length) {
       c.pc = new Float64Array(n * n);
@@ -74,9 +78,13 @@
     if (k) { var base = Math.floor(n / k), ex = n % k; c.caps = []; for (var t = 0; t < k; t++) c.caps.push(base + (t < ex ? 1 : 0)); }
     return c;
   }
-  function tierCost(hv, gapPts, imb, soft, rep) {
+  // רמת המגבלה: 5 כוכבים, או 4 ו-4.5 כוכבים יחד
+  function levelOf(g) { return g === 5 ? 5 : g >= 4 ? 4 : 0; }
+  // חריגה מסף האיזון במדד אחד. range = פער ממוצעים לשחקן, מומר לסכום של חמישה שחקנים
+  function overCap(range, cap) { return cap > 0 ? Math.max(0, Math.round((range * 5 - cap) * 4)) : 0; }
+  function tierCost(hv, gapPts, imb, soft, rep, th) {
     var gq = Math.round(gapPts * 4), iq = Math.round(imb * 10), sq = Math.min(99, Math.round(soft)), rq = Math.min(99, Math.max(0, Math.round(rep * 2)));
-    return hv * 1e9 + gq * 1e6 + iq * 1e3 + sq * 10 + rq * 0.1;
+    return hv * 1e12 + Math.min(999, th || 0) * 1e9 + gq * 1e6 + iq * 1e3 + sq * 10 + rq * 0.1;
   }
   // עונשי סגנון מתוך ספירת דגלים לכל קבוצה. פונקציה אחת משותפת לחיפוש ולבדיקה כדי שהתוצאות יהיו זהות
   function styleCost(c, cnt, tot, k) {
@@ -114,15 +122,15 @@
       scores.push(tm.length ? ss / tm.length : 0); means.push(ms.map(function (x) { return tm.length ? x / tm.length : 0; }));
       for (var a = 0; a < tm.length; a++) for (var b = a + 1; b < tm.length; b++) { var i2 = c.pidx[tm[a]], j2 = c.pidx[tm[b]]; if (c.pc) rep += c.pc[i2 * c.n + j2]; }
     });
-    var sc = styleCost(c, cnt, tot, k), gap = Math.max.apply(0, scores) - Math.min.apply(0, scores), imb = 0, perMetric = [], pred = null, predGap = null;
+    var sc = styleCost(c, cnt, tot, k), gap = Math.max.apply(0, scores) - Math.min.apply(0, scores), imb = 0, perMetric = [], over = [], th = 0, pred = null, predGap = null;
     if (c.ch) { // כוח צפוי = ציון הדירוגים + תיקון התאמה חסום. מידע בלבד ושובר שוויון, לא נכנס לעלות
       pred = teams.map(function (tm, t) { var cs = 0, np = 0; for (var a = 0; a < tm.length; a++) for (var b = a + 1; b < tm.length; b++) { cs += c.ch[c.pidx[tm[a]] * c.n + c.pidx[tm[b]]]; np++; } return scores[t] + (np ? Math.max(-c.chemCap, Math.min(c.chemCap, cs / np)) : 0); });
       predGap = Math.max.apply(0, pred) - Math.min.apply(0, pred);
     }
-    for (var j = 0; j < 6; j++) { var col = means.map(function (m) { return m[j]; }), r = Math.max.apply(0, col) - Math.min.apply(0, col); perMetric.push(r); imb += r; }
+    for (var j = 0; j < 6; j++) { var col = means.map(function (m) { return m[j]; }), r = Math.max.apply(0, col) - Math.min.apply(0, col); perMetric.push(r); imb += r; var ov = overCap(r, c.st.metricCap); th += ov; if (ov) over.push({ metric: MK[j], diff: Math.round(r * 50) / 10 }); }
     var sizes = teams.map(function (t) { return t.length; }), sizeViol = Math.max.apply(0, sizes) - Math.min.apply(0, sizes) > 1 ? 1 : 0;
     var hvAll = hv + sc.hard + sizeViol;
-    return { scores: scores, means: means, gapPts: gap, imb: imb, perMetric: perMetric, hv45: hv, hvStyle: sc.hard, sizeViol: sizeViol, hv: hvAll, soft: sc.soft, pen: sc.pen, rep: rep, predScores: pred, predGapPts: predGap, cost: tierCost(hvAll, gap, imb, sc.soft, rep) };
+    return { scores: scores, means: means, gapPts: gap, imb: imb, perMetric: perMetric, hv45: hv, hvStyle: sc.hard, sizeViol: sizeViol, hv: hvAll, th: th, over: over, soft: sc.soft, pen: sc.pen, rep: rep, predScores: pred, predGapPts: predGap, cost: tierCost(hvAll, gap, imb, sc.soft, rep, th) };
   }
 
   /* ---------- ספירת חלוקות ---------- */
@@ -148,7 +156,7 @@
     for (q = 0; q < k; q++) mem.push([]);
     for (var i = 0; i < n; i++) for (var f = 0; f < NF; f++) tot[f] += c.flags[i][f];
     var hasPC = !!c.pc, pc = c.pc;
-    var leaves = 0, legal = 0, stopped = false, bestCost = Infinity, main = [], pool = [], minHv = Infinity, gqMin = Infinity, means = new Float64Array(k * 6), msc = new Float64Array(k);
+    var leaves = 0, legal = 0, stopped = false, bestCost = Infinity, main = [], pool = [], minHv = Infinity, minHt = Infinity, cap = c.st.metricCap, gqMin = Infinity, means = new Float64Array(k * 6), msc = new Float64Array(k);
     function leaf() {
       leaves++;
       if ((leaves & 8191) === 0 && Date.now() - t0 > tl) stopped = true;
@@ -156,19 +164,20 @@
       for (t = 0; t < k; t++) { if (c5[t] > 1) hv += c5[t] - 1; if (c4[t] > 1) hv += c4[t] - 1; }
       var smin = Infinity, smax = -Infinity, rep = 0;
       for (t = 0; t < k; t++) { var s = ssum[t] / size[t]; if (s < smin) smin = s; if (s > smax) smax = s; rep += repT[t]; }
-      var imb = 0;
-      for (j = 0; j < 6; j++) { var lo = Infinity, hi = -Infinity; for (t = 0; t < k; t++) { var v = sum[t * 6 + j] / size[t]; if (v < lo) lo = v; if (v > hi) hi = v; } imb += hi - lo; }
+      var imb = 0, th = 0;
+      for (j = 0; j < 6; j++) { var lo = Infinity, hi = -Infinity; for (t = 0; t < k; t++) { var v = sum[t * 6 + j] / size[t]; if (v < lo) lo = v; if (v > hi) hi = v; } imb += hi - lo; th += overCap(hi - lo, cap); }
       var sc = c.styles.length ? styleCost(c, cnt, tot, k) : { soft: 0, hard: 0 };
       hv += sc.hard; if (caps[0] - caps[k - 1] > 1) hv += 1;
       if (hv === 0) legal++;
-      var cost = tierCost(hv, smax - smin, imb, sc.soft, rep), gq = Math.round((smax - smin) * 4);
+      var ht = hv * 1000 + Math.min(999, th), cost = tierCost(hv, smax - smin, imb, sc.soft, rep, th), gq = Math.round((smax - smin) * 4);
       if (cost <= bestCost + tolMain) {
         if (cost < bestCost) { bestCost = cost; main = main.filter(function (e) { return e.cost <= bestCost + tolMain; }); }
         if (main.length >= 4000) main.splice(Math.floor(rng() * main.length), 1);
         main.push({ cost: cost, a: a.slice() });
       }
-      if (hv < minHv) { minHv = hv; pool = []; gqMin = Infinity; }
-      if (hv === minHv && gq <= gqMin + 2) {
+      if (hv < minHv) minHv = hv;
+      if (ht < minHt) { minHt = ht; pool = []; gqMin = Infinity; }
+      if (ht === minHt && gq <= gqMin + 2) {
         if (gq < gqMin) { gqMin = gq; if (pool.length > 20000) pool = pool.filter(function (e) { return e.gq <= gqMin + 2; }); }
         if (pool.length < 60000) pool.push({ cost: cost, gq: gq, soft: sc.soft, rep: rep, imb: imb, a: a.slice() });
       }
@@ -288,6 +297,6 @@
   }
   function weightedScoreOf(weights, r) { var s = 0; MK.forEach(function (k) { s += weights[k] * r[k] / 5; }); return s; }
 
-  var api = { MK: MK, NF: NF, defaultSettings: defaultSettings, normalizeSettings: normalizeSettings, buildCtx: buildCtx, evaluate: evaluate, search: search, reshuffle: reshuffle, bestSwap: bestSwap, countPartitions: countPartitions, keyOf: keyOf, statAdjust: statAdjust, colorBias: colorBias, weightedScoreOf: weightedScoreOf, tierCost: tierCost, STYLE_DEFS: STYLE_DEFS };
+  var api = { VERSION: VERSION, levelOf: levelOf, MK: MK, NF: NF, defaultSettings: defaultSettings, normalizeSettings: normalizeSettings, buildCtx: buildCtx, evaluate: evaluate, search: search, reshuffle: reshuffle, bestSwap: bestSwap, countPartitions: countPartitions, keyOf: keyOf, statAdjust: statAdjust, colorBias: colorBias, weightedScoreOf: weightedScoreOf, tierCost: tierCost, STYLE_DEFS: STYLE_DEFS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof window !== 'undefined' ? window : this);

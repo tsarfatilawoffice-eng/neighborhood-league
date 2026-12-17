@@ -144,7 +144,7 @@ async function up() { for (let i = 0; i < 80; i++) { try { if ((await fetch('htt
   const SM = require('./public/summary.js'), sst = (await api(ADMIN, 'GET', '/api/state')).data, secrets = [sst.adminKey || ADMIN].concat(sst.players.map(p => p.key));
   const pro = SM.professional(sst, 'e-20261215', { baseUrl: 'https://x.test/' });
   ok(/אלירן/.test(pro) && /אילעי/.test(pro) && /אסף בלדב/.test(pro), 'סיכום מקצועי: מלכי שערים ובישולים'); ok(/ערב הראשון/.test(pro), 'סיכום מקצועי: ערב ראשון, אין עם מה להשוות'); ok(/לא נמדדו/.test(pro), 'סיכום מקצועי: הפסדים ותיקו מסומנים כלא נמדדו ולא כאפס');
-  const BAN = /ערעור|ערר|עורך דין|עו"ד|בית משפט|בית-משפט|שופט|פסק|תיק|תביעה|עדות|עדים|נאשם|חשוד|אישום|הוכח|להוכיח|ראיה|ראיות|טענ|חוק|משפט|זיכוי|הרשע|ענישה|עונש|סנגור|תובע|פשע|עבירה|פיצוי|חקירה|לשון הרע|כתב אישום/;
+  const PZ = require('./public/personality.js'), BAN = { test: t => !!PZ.badWord(t) }; // בדיקה לפי מילים שלמות, לא לפי רצף אותיות
   const bannedT = SM.allTemplates().filter(t => BAN.test(t)); eq(bannedT.length, 0, 'אין בתבניות הומור מילים מעולם המשפט' + (bannedT.length ? ': ' + bannedT[0] : ''));
   const hum = []; for (let v = 0; v < 8; v++) hum.push(SM.humor(sst, 'e-20261215', v, { baseUrl: 'https://x.test/' }));
   ok(hum.every(t => !BAN.test(t)), 'אין מילים משפטיות בסיכומים שנוצרו'); eq(SM.humor(sst, 'e-20261215', 0, { baseUrl: 'https://x.test/' }), hum[0], 'אותה גרסה: אותו טקסט');
@@ -157,9 +157,9 @@ async function up() { for (let i = 0; i < 80; i++) { try { if ((await fetch('htt
   ok(/שני שערים|2 שערים/.test(hum[0]) || /שערים/.test(hum[0]), 'ההומור מתבסס על נתונים מתועדים');
   ok(!/הפסד|תיקו/.test(hum[0].replace('הליגה','')), 'לא מומצאים הפסדים או תיקו בהומור');
   // --- הגשה: מצב DEMO כבוי בייצור ---
-  for (const f of ['/', '/app.js', '/core.js', '/summary.js']) { const t = await (await fetch('http://localhost:' + PORT + f)).text(); ok(!/DEMO_MODE\s*=\s*true/.test(t), 'DEMO כבוי ב-' + f); }
+  for (const f of ['/', '/app.js', '/core.js', '/share.js', '/personality.js', '/compare.js']) { const t = await (await fetch('http://localhost:' + PORT + f)).text(); ok(!/DEMO_MODE\s*=\s*true/.test(t), 'DEMO כבוי ב-' + f); }
   ok((await (await fetch('http://localhost:' + PORT + '/healthz')).json()).demo === false, 'healthz: demo=false');
-  ok((await (await fetch('http://localhost:' + PORT + '/')).text()).indexOf('summary.js') > 0, 'index טוען את summary.js');
+  ok((await (await fetch('http://localhost:' + PORT + '/')).text()).match(/src="(personality|share|compare)\.js"/g).length === 3, 'index טוען את מודולי הכתבות וההשוואה');
   // --- גיבוי ושחזור ---
   const bk = await api(ADMIN, 'GET', '/api/backup'); eq(bk.status, 200, 'ייצוא גיבוי'); eq(bk.data.players.length, 16, 'הגיבוי מכיל 16 שחקנים');
   await api(ADMIN, 'POST', '/api/players', { name: 'בדיקה', metrics: mt }); eq((await api(ADMIN, 'GET', '/api/state')).data.players.length, 17, 'הוספת שחקן');

@@ -13,7 +13,7 @@ let i = base(); ok(R.recommend(i).length === 0, 'בלי ראיות: אין המ�
 i = base(); i.submissions = [{ rater: 'a', target: 'a', evening: 'e1', metrics: M(5, 5, 5, 5, 5, 5) }]; ok(R.recommend(i).length === 0, 'הערכה עצמית לבדה לא יוצרת המלצה');
 // 3. הערכת מנהל חזקה (5 מול רשמי 3): ציון משוקלל (3*.45+5*.25)/.7=3.71 -> המלצה +1
 i = base(); i.submissions = [adm('a', M(5, 5, 5, 5, 5, 5))]; let out = R.recommend(i);
-ok(out.length === 6 && out.every(x => x.suggested === 4 && x.current === 3), 'מנהל 5 מול 3: מוצעת עלייה של דרגה אחת בכל מדד');
+ok(out.length === 6 && out.every(x => x.suggested === 3.5 && x.current === 3), 'מנהל 5 מול 3: מוצעת עלייה של חצי כוכב בכל מדד');
 const x = out[0]; ok(x.inputs.length === 2 && x.formula && x.sample && x.certainty === 'low' && x.requiresAdminApproval === true, 'לכל המלצה: נתונים, נוסחה, גודל מדגם, ודאות, וחובת אישור מנהל');
 ok(Math.abs(x.blended - 3.71) < 0.01, 'הציון המשוקלל תואם חישוב ידני 3.71');
 // 4. הפרש קטן אינו מספיק
@@ -27,7 +27,7 @@ ok(out.every(x => x.certainty === 'medium'), 'ודאות בינונית עם ש�
 i = base(); i.official.a = M(3, null, 3, null, 3, 3); i.submissions = [adm('a', M(5, 5, 5, 5, 5, 5))]; out = R.recommend(i); ok(out.every(x => x.metric !== 'attack' && x.metric !== 'fitness'), 'מדד לא ידוע לא מקבל המלצת שינוי');
 // 7. שחקן לא פעיל מדולג; dismissed מדולג
 i = base(); i.submissions = [adm('z', M(5, 5, 5, 5, 5, 5)), adm('a', M(5, 5, 5, 5, 5, 5))]; out = R.recommend(i); ok(out.every(x => x.pid === 'a'), 'שחקן לא פעיל לא מקבל המלצות');
-i.dismissed = ['a:general:4']; ok(R.recommend(i).every(x => x.key !== 'a:general:4'), 'המלצה שנדחתה לא חוזרת');
+i.dismissed = ['a:general:3.5']; ok(R.recommend(i).every(x => x.key !== 'a:general:3.5'), 'המלצה שנדחתה לא חוזרת');
 // 8. סטטיסטיקה רק מעלה ולא מורידה
 i = base(); i.official.a = M(3, 3, 3, 3, 3, 3); i.stats.players.a = { nights: 5, mNights: 0, avgGoals: 0, avgAssists: 0, successPct: null }; i.stats.players.b = { nights: 5, mNights: 0, avgGoals: 3, avgAssists: 3, successPct: null }; i.submissions = [adm('a', M(3, 3, 3, 3, 3, 3))];
 ok(R.recommend(i).length === 0, 'שחקן שלא כבש לא מורד בגלל סטטיסטיקה');

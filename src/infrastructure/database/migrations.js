@@ -86,5 +86,26 @@ CREATE TABLE team_rating_snapshot (
   PRIMARY KEY (evening_id, pid), FOREIGN KEY (evening_id, pid) REFERENCES team_players(evening_id, pid) ON DELETE CASCADE
 ) STRICT;
 `
+  },
+  {
+    version: 3, name: 'half_stars_and_audit',
+    // דירוג בחצאי כוכבים: נשמר כמספר שלם כפול (3.5 = 7, 5 = 10). כל הדירוגים הקיימים מוכפלים בדיוק ב-2, והקריאה מחלקת ב-2.
+    // יומן פעולות: מי עשה מה ומתי. נמצא מחוץ למסמך הליגה, ולכן שורד גם שחזור מגיבוי
+    sql: ['official_ratings', 'team_rating_snapshot'].map(t => {
+      const col = k => k + ' INTEGER ' + (k === 'general' ? 'NOT NULL CHECK (general BETWEEN 1 AND 10)' : 'CHECK (' + k + ' IS NULL OR ' + k + ' BETWEEN 1 AND 10)');
+      const m = ['general', 'attack', 'defense', 'fitness', 'control', 'passing'], snap = t === 'team_rating_snapshot';
+      const keys = snap ? 'evening_id, pid' : 'pid', x2 = m.map(k => k + ' * 2').join(', ');
+      return `
+CREATE TABLE ${t}_v3 (
+  ${snap ? 'evening_id TEXT NOT NULL, pid TEXT NOT NULL' : 'pid TEXT PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE'}, ${m.map(col).join(', ')}${snap ? ", source TEXT NOT NULL DEFAULT 'draw', PRIMARY KEY (evening_id, pid), FOREIGN KEY (evening_id, pid) REFERENCES team_players(evening_id, pid) ON DELETE CASCADE" : ''}
+) STRICT;
+INSERT INTO ${t}_v3 (${keys}, ${m.join(', ')}${snap ? ', source' : ''}) SELECT ${keys}, ${x2}${snap ? ', source' : ''} FROM ${t};
+DROP TABLE ${t};
+ALTER TABLE ${t}_v3 RENAME TO ${t};`;
+    }).join('\n') + `
+CREATE TABLE audit_log (
+  id INTEGER PRIMARY KEY, ts TEXT NOT NULL, role TEXT NOT NULL, pid TEXT, method TEXT NOT NULL, path TEXT NOT NULL, detail TEXT
+) STRICT;
+`
   }
 ];

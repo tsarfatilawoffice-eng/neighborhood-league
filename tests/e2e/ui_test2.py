@@ -66,12 +66,11 @@ with sync_playwright() as p:
     check(q1.locator('.seg >> text=רישום').count()==0,'record tab hidden for player')
     # measure toggle
     a.click('text=מדידת הפסדים ותיקו'); a.wait_for_timeout(700); check(a.locator('text=הפסדים').count()>=2,'measure on shows losses/draws')
-    # summary modal
-    a.click('text=סיכום ערב >> nth=0'); a.wait_for_timeout(300)
-    t1=a.input_value('#sumtxt'); check('סיכום ערב' in t1,'professional summary'); a.click('text=סיכום הומוריסטי'); a.wait_for_timeout(200); t2=a.input_value('#sumtxt'); check(t2!=t1 and '📰' in t2,'humor summary')
-    a.click('text=יצירת גרסה מצחיקה נוספת'); a.wait_for_timeout(200); t3=a.input_value('#sumtxt'); check(t3!=t2,'another funny version differs')
-    a.fill('#sumtxt',t3+'\nשורה שנערכה'); check('שורה שנערכה' in a.input_value('#sumtxt'),'editable before share')
-    a.screenshot(path='/tmp/s2_summary.png'); ov(a,'summary'); a.click('.x')
+    # news screen
+    a.click('text=כתבות וסיכום >> nth=0'); a.wait_for_timeout(500)
+    if a.locator('text=כתיבה עכשיו').count(): a.click('text=כתיבה עכשיו >> nth=0'); a.wait_for_timeout(600)
+    t1=a.inner_text('.art >> nth=0'); a.click('text=סיכום מקצועי'); a.wait_for_timeout(200); t2=a.inner_text('.art >> nth=0'); check('סיכום ערב' in t2 and t1!=t2,'professional and humor summary')
+    a.screenshot(path='/tmp/s2_summary.png'); ov(a,'summary')
     # questionnaire from player 1 about player 2, reaches admin; player cannot see others
     q1.click('nav.bottom button:nth-child(5)'); q1.click(f'[data-act=rateT][data-id="{P[1]["id"]}"]'); 
     for k in ['general','attack','defense','fitness','control','passing']: q1.click(f'.starin[data-k={k}] button >> nth=3')

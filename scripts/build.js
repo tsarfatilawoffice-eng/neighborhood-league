@@ -7,6 +7,15 @@ const MAP = [
   ['src/domain/team-draw/engine.js', 'public/engine.js'],
   ['src/domain/ratings/ratings.js', 'public/ratings.js'],
   ['src/domain/performance/performance.js', 'public/performance.js'],
+  ['src/domain/ratings/computed.js', 'public/computed.js'],
+  ['src/domain/team-draw/compare.js', 'public/compare.js'],
+  ['src/domain/commentary/personality.js', 'public/personality.js'],
+  ['src/domain/commentary/templates.js', 'public/templates.js'],
+  ['src/domain/commentary/humor.js', 'public/humor.js'],
+  ['src/domain/commentary/team-analysis.js', 'public/team-analysis.js'],
+  ['src/domain/commentary/preview.js', 'public/preview.js'],
+  ['src/domain/commentary/share.js', 'public/share.js'],
+  ['src/application/news.js', 'public/news.js'],
   ['src/domain/summary/summary.js', 'public/summary.js'],
   ['src/application/core.js', 'public/core.js']
 ];

@@ -12,7 +12,7 @@
   var WEIGHTS = { official: 0.45, admin: 0.25, peers: 0.15, self: 0.05, stats: 0.10, team: 0.10 };
   var LABEL = { official: 'דירוג רשמי', admin: 'הערכת מנהל', peers: 'הערכות חברים', self: 'הערכה עצמית', stats: 'ביצועים אישיים', team: 'תוצאות קבוצתיות' };
   var MIN = { peerEvenings: 2, peerRaters: 3, statNights: 3, teamNights: 3, teamPopulation: 3 };
-  var FORMULA = 'ציון משוקלל = Σ(ערך מקור × משקל) / Σ(משקלים של המקורות הקיימים). משקלים: רשמי 45%, מנהל 25%, חברים 15%, ביצועים 10%, תוצאות קבוצה 10%, עצמי 5%. מוצע שינוי של דרגה אחת רק אם |ציון − רשמי| ≥ 0.5.';
+  var FORMULA = 'ציון משוקלל = Σ(ערך מקור × משקל) / Σ(משקלים של המקורות הקיימים). משקלים: רשמי 45%, מנהל 25%, חברים 15%, ביצועים 10%, תוצאות קבוצה 10%, עצמי 5%. מוצע שינוי של חצי כוכב בכל פעם, ורק אם |ציון − רשמי| ≥ 0.5.';
 
   function avg(a) { return a.length ? a.reduce(function (s, x) { return s + x; }, 0) / a.length : 0; }
   function r2(x) { return Math.round(x * 100) / 100; }
@@ -68,7 +68,7 @@
         if (src.self && src.self[k] != null) inputs.push({ source: 'self', label: LABEL.self, value: src.self[k], weight: WEIGHTS.self });
         var tw = inputs.reduce(function (z, c) { return z + c.weight; }, 0), b = inputs.reduce(function (z, c) { return z + c.value * c.weight; }, 0) / tw;
         if (Math.abs(b - o) < 0.5) return;
-        var sug = o + (b > o ? 1 : -1); if (sug < 1 || sug > 5) return;
+        var sug = o + (b > o ? 0.5 : -0.5); if (sug < 0.5 || sug > 5) return;
         var key = p.id + ':' + k + ':' + sug; if (dismissed.indexOf(key) >= 0) return;
         var sample = { peerEvenings: src.peerEvenings, peerRaters: src.peerRaters, nights: sp ? sp.nights : 0, teamNights: sp ? sp.mNights : 0, adminAssessments: src.admin ? 1 : 0 };
         out.push({ key: key, pid: p.id, metric: k, current: o, suggested: sug, blended: r2(b), why: why, inputs: inputs, formula: FORMULA, sample: sample, certainty: certaintyOf(inputs, sample), requiresAdminApproval: true });

@@ -34,8 +34,8 @@ with sync_playwright() as p:
     a.click('nav.bottom button:nth-child(2)'); a.wait_for_timeout(300); a.locator('.prow, [data-act=player]').first.click(); a.wait_for_timeout(400)
     check(a.locator('text=מדד כושר משחק עדכני').count()==1,'fitness index card'); check(a.locator('text=אין מספיק נתונים: נדרשים 4 ערבים').count()==1,'fitness index honest with <4 evenings'); a.screenshot(path='/tmp/m3.png',full_page=True); a.click('.modal .x')
     # summary image
-    a.click('nav.bottom button:nth-child(3)'); a.wait_for_timeout(300); a.click('.seg >> text=רישום'); a.wait_for_timeout(300); a.click('text=סיכום ערב'); a.wait_for_timeout(400)
-    with a.expect_download(timeout=8000) as d: a.click('text=תמונה לשיתוף')
+    a.click('nav.bottom button:nth-child(3)'); a.wait_for_timeout(300); a.click('.seg >> text=רישום'); a.wait_for_timeout(300); a.click('text=כתבות וסיכום'); a.wait_for_timeout(500); a.click('text=כתיבה עכשיו >> nth=0') if a.locator('text=כתיבה עכשיו').count() else None; a.wait_for_timeout(600); a.click('text=שיתוף: וואטסאפ >> nth=0'); a.wait_for_timeout(300)
+    with a.expect_download(timeout=8000) as d: a.click('[data-act=shImg]')
     path=d.value.path(); import os; sz=os.path.getsize(path); check(sz>20000,f'summary image downloaded ({sz} bytes)')
     import shutil; shutil.copy(path,'/tmp/summary.png')
     b.close()

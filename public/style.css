@@ -89,3 +89,12 @@ label.f{display:block;font-size:13px;color:var(--tx2);margin:10px 0 4px}
 .login{text-align:center;padding:40px 10px}.login h2{margin:8px 0}
 svg.chart{width:100%;height:auto;display:block}
 a{color:var(--accent)}
+.stars i.hf,.starin button.half{color:transparent;-webkit-background-clip:text;background-clip:text}
+.stars i.hf{background-image:linear-gradient(to left,var(--star) 50%,#4b5a50 50%)}
+.starin button.half{background-image:linear-gradient(to right,var(--star) 50%,#4b5a50 50%)}
+.starin{align-items:center;gap:0}.starin button{min-width:40px;padding:0}.starin .sv{min-width:30px;text-align:center;font-size:14px;color:var(--tx2)}
+img.av{object-fit:cover}
+.nt{font-size:20px;line-height:1.35;margin:6px 0 8px;color:var(--accent)}.np{margin:8px 0;line-height:1.6}.np.pro{color:var(--tx2)}
+.nteam{border-inline-start:4px solid var(--bd);padding:4px 12px 6px;margin:14px 0;background:#18231e;border-radius:10px}.nth{font-weight:700;margin:4px 0}
+.nl{padding:7px 0;border-top:1px solid var(--bd);line-height:1.55}.ng{margin:12px 0}
+.ned{margin:8px 0}.ned textarea{min-height:64px;margin-top:4px}

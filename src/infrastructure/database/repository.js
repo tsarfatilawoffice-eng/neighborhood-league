@@ -20,7 +20,9 @@ function openRepo(dataDir, opts) {
   opts = opts || {};
   const file = path.join(dataDir, 'league.sqlite'), jsonFile = path.join(dataDir, 'db.json'), bdir = path.join(dataDir, 'backups');
   fs.mkdirSync(bdir, { recursive: true });
-  const store = Store.open(file); store.migrate();
+  const store = Store.open(file), v0 = store.version();
+  if (v0 && v0 < store.latest) store.backupTo(path.join(bdir, 'pre-schema-v' + v0 + '-' + Date.now() + '.sqlite')); // גיבוי מלא לפני כל שינוי מבנה
+  store.migrate();
   const repo = { store, file, importReport: null };
   repo.keepBackups = opts.keepBackups || 30;
   repo.load = function (newDb, ensureSeed) {
@@ -46,6 +48,12 @@ function openRepo(dataDir, opts) {
     return b;
   };
   repo.backupNow = function (label) { const b = path.join(bdir, 'league-' + (label || Date.now()) + '.sqlite'); store.backupTo(b); return b; };
+  // גיבוי לפני פעולה מהותית (שחזור, עונה חדשה, החלפת הרכב). נשמרים 20 האחרונים
+  repo.backupBefore = function (op) {
+    const b = path.join(bdir, 'before-' + String(Date.now()) + '-' + op + '.sqlite'); store.backupTo(b);
+    const all = fs.readdirSync(bdir).filter(f => /^before-\d+-/.test(f)).sort(); all.slice(0, Math.max(0, all.length - 20)).forEach(f => fs.unlinkSync(path.join(bdir, f)));
+    return b;
+  };
   // שחזור: פותח קובץ גיבוי, בודק שלמות וטוען ממנו מסמך
   repo.readBackup = function (bfile) { const s = Store.open(bfile); try { s.migrate(); const ic = s.integrity(); if (!ic.ok) throw new Error('גיבוי פגום'); return s.load(); } finally { s.close(); } };
   return repo;

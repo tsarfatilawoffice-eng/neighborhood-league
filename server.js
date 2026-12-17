@@ -11,7 +11,7 @@ let db = repo.load(Core.newDb, Core.ensureSeed);
 if (repo.importReport) console.log('יובאו נתונים מ-db.json ל-SQLite ואומתו:', JSON.stringify(repo.importReport.counts), '(db.json נשמר ללא שינוי)');
 if (process.env.ADMIN_KEY && db.adminKey !== process.env.ADMIN_KEY) { db.adminKey = process.env.ADMIN_KEY; save(); }
 function save() { repo.save(db); }
-const STATIC = { '/': ['index.html', 'text/html; charset=utf-8'], '/core.js': ['core.js', 'text/javascript; charset=utf-8'], '/summary.js': ['summary.js', 'text/javascript; charset=utf-8'], '/engine.js': ['engine.js', 'text/javascript; charset=utf-8'], '/ratings.js': ['ratings.js', 'text/javascript; charset=utf-8'], '/performance.js': ['performance.js', 'text/javascript; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/style.css': ['style.css', 'text/css; charset=utf-8'] };
+const STATIC = { '/': ['index.html', 'text/html; charset=utf-8'], ...Object.fromEntries(['personality', 'share', 'compare'].map(n => ['/' + n + '.js', [n + '.js', 'text/javascript; charset=utf-8']])), '/core.js': ['core.js', 'text/javascript; charset=utf-8'], '/engine.js': ['engine.js', 'text/javascript; charset=utf-8'], '/ratings.js': ['ratings.js', 'text/javascript; charset=utf-8'], '/performance.js': ['performance.js', 'text/javascript; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/style.css': ['style.css', 'text/css; charset=utf-8'] };
 
 // כותרות אבטחה לכל תשובה. Referrer-Policy חשוב במיוחד: הקישור האישי נושא את המפתח (?k=) ואסור שיזלוג לאתרים אחרים
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
@@ -31,20 +31,26 @@ const SRV = http.createServer((req, res) => {
     catch (e) { console.error(e); res.writeHead(500); res.end('{"error":"הגיבוי נכשל"}'); }
     return;
   }
+  if (url === '/api/audit' && req.method === 'GET') { // יומן פעולות (מנהל בלבד)
+    const who = Core.auth(db, req.headers['x-key']), ok = who && who.role === 'admin';
+    res.writeHead(ok ? 200 : 403, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(ok ? { entries: repo.store.auditList(300) } : { error: 'פעולה למנהל בלבד' })); return;
+  }
   if (STATIC[url]) {
     res.writeHead(200, { 'Content-Type': STATIC[url][1], 'Cache-Control': 'no-cache' });
     res.end(fs.readFileSync(path.join(__dirname, 'public', STATIC[url][0]))); return;
   }
   if (!url.startsWith('/api/')) { res.writeHead(404); res.end('not found'); return; }
   let raw = '';
-  req.on('data', c => { raw += c; if (raw.length > 5e6) req.destroy(); });
+  req.on('data', c => { raw += c; if (raw.length > 12e6) req.destroy(); });
   req.on('end', () => {
     let body = {};
     try { body = raw ? JSON.parse(raw) : {}; } catch (e) { res.writeHead(400); res.end('{"error":"JSON לא תקין"}'); return; }
-    let r;
+    let r; const who = req.method === 'GET' ? null : Core.auth(db, req.headers['x-key']), op = who && who.role === 'admin' && (/^\/api\/(restore|season)$/.exec(url) || /^\/api\/evenings\/[^/]+\/(teams|status)$/.exec(url));
+    if (op) try { repo.backupBefore(op[1]); } catch (e) { console.error(e); res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' }); res.end('{"error":"הגיבוי שלפני הפעולה נכשל, ולכן הפעולה לא בוצעה"}'); return; }
     try { r = Core.handle(db, req.method, req.url, req.headers['x-key'], body); }
     catch (e) { console.error(e); r = { status: 500, data: { error: 'שגיאת שרת' } }; }
     if (r.save) save();
+    if (who && r.status === 200) try { repo.store.audit({ role: who.role, pid: who.pid, method: req.method, path: url, detail: [body.action, body.op, body.type, body.status, body.field].filter(x => typeof x === 'string').join(' ').slice(0, 80) }); } catch (e) { console.error(e); } // היומן אינו מכיל מפתחות או תוכן
     res.writeHead(r.status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(r.data));
   });
