@@ -33,7 +33,7 @@
 
   // הקשר עונתי: מה השתנה בגלל הערב הזה (רק ממה שתועד)
   function season(S, ev) {
-    var all = playedEvs(S), upTo = all.filter(function (e) { return e.date <= ev.date && e.id !== ev.id; }), prev = all.filter(function (e) { return e.date < ev.date && e.id !== ev.id; });
+    var all = playedEvs(S).filter(function (e) { return e.season === ev.season; }), upTo = all.filter(function (e) { return e.date <= ev.date && e.id !== ev.id; }), prev = all.filter(function (e) { return e.date < ev.date && e.id !== ev.id; });
     upTo.push(Object.assign({}, ev, { status: 'played' })); // הערב הנוכחי נספר גם אם עוד לא נסגר
     var after = statsFor(S, upTo), before = prev.length ? statsFor(S, prev) : null;
     var evGoals = function (e) { return e.teams.reduce(function (s, t) { return s + teamGoals(e, t); }, 0); };
@@ -41,7 +41,7 @@
   }
   function records(S, ev, sea) {
     var out = [], rs = rows(ev);
-    if (!sea.prev.length) { out.push('זה הערב הראשון בספרים, ולכן כל שיא הוא שיא עונה.'); return out; }
+    if (!sea.prev.length) { out.push(S.evenings.some(function (e) { return e.season && e.season !== ev.season && e.date < ev.date; }) ? 'זה הערב הראשון בעונה, ולכן כל שיא הוא שיא עונה.' : 'זה הערב הראשון בספרים, ולכן כל שיא הוא שיא עונה.'); return out; }
     var mx = Math.max.apply(0, sea.prevGoals);
     if (sea.evGoals > mx) out.push('שיא עונה: ' + gt(sea.evGoals) + ' בערב אחד (השיא הקודם: ' + mx + ').');
     rs.forEach(function (r) {

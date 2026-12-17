@@ -155,6 +155,26 @@
   function addEvent(db, ev, e) { e.id = ++db.seq; e.ts = now(); e.undone = false; e.by = 'admin'; ev.log.push(e); return e; }
   function lineupLog(ev, kind, extra) { ev.lineupHistory = ev.lineupHistory || []; ev.lineupHistory.push(Object.assign({ ts: now(), kind: kind, teams: (ev.teams || []).map(function (t) { return { color: t.color, pids: t.pids.slice() }; }) }, extra || {})); if (ev.lineupHistory.length > 200) ev.lineupHistory.shift(); }
 
+  /* ---------- עונות ----------
+     ערב בארכיון נושא ev.season (1, 2, ...). ערב בלי season שייך לעונה הנוכחית. שום נתון אינו נמחק במעבר עונה.
+     הטבלאות, התארים והסטטיסטיקה האישית נספרים לפי עונה. מנוע ההגרלה ומודל התחזית ממשיכים ללמוד מכל העונות. */
+  function currentSeason(s) { return s.evenings.reduce(function (m, e) { return Math.max(m, e.season || 0); }, 0) + 1; }
+  // n: מספר עונה, 'all' לכל העונות, או ריק לעונה הנוכחית
+  function seasonView(s, n) { var cur = currentSeason(s); return n === 'all' ? s : Object.assign({}, s, { evenings: s.evenings.filter(function (e) { return (e.season || cur) === (n || cur); }) }); }
+  function hasResults(ev) { return (ev.teams || []).some(function (t) { return t.wins || t.losses || t.draws; }) || Object.keys(ev.stats || {}).some(function (p) { return ev.stats[p].goals || ev.stats[p].assists; }) || (ev.matches || []).some(function (g) { return g.ga != null; }); }
+  function startSeason(db) {
+    var cur = currentSeason(db), mine = db.evenings.filter(function (e) { return !e.season; }), done = mine.filter(function (e) { return e.status === 'played'; });
+    if (!done.length) throw E(409, 'אין ערב שהסתיים בעונה הנוכחית, ולכן אין מה להעביר לארכיון');
+    var open = mine.filter(function (e) { return e.status !== 'played' && hasResults(e); })[0];
+    if (open) throw E(409, 'בערב ' + open.date.split('-').reverse().join('.') + ' נרשמו תוצאות והוא עדיין פתוח. יש לסיים אותו לפני פתיחת עונה חדשה');
+    done.forEach(function (e) { e.season = cur; });
+  }
+  function undoSeason(db) {
+    var last = currentSeason(db) - 1; if (!last) throw E(409, 'אין עונה קודמת לחזור אליה');
+    if (db.evenings.some(function (e) { return !e.season && e.status === 'played'; })) throw E(409, 'כבר הסתיים ערב בעונה החדשה, ולכן אי אפשר לבטל את המעבר');
+    db.evenings.forEach(function (e) { if (e.season === last) delete e.season; });
+  }
+
   /* ---------- סטטיסטיקה מצטברת ---------- */
   function computeStats(s) {
     var P = {};
@@ -223,14 +243,15 @@
   function perfInput(db) { return { players: db.players, official: db.official, evenings: db.evenings, params: db.settings && db.settings.perf }; }
   function perfOf(db, withEval) { // מטמון לפי גרסת הנתונים והפרמטרים: החישוב רץ פעם אחת לכל שינוי
     var key = JSON.stringify(db.settings && db.settings.perf || null);
-    if (perfCache.db !== db || perfCache.rev !== db.rev || perfCache.key !== key) perfCache = { db: db, rev: db.rev, key: key, an: Perf.analyze(perfInput(db)), ev: null };
+    if (perfCache.db !== db || perfCache.rev !== db.rev || perfCache.key !== key) perfCache = { db: db, rev: db.rev, key: key, an: Perf.analyze(perfInput(db)), ev: null, season: null };
     if (withEval && !perfCache.ev) perfCache.ev = Perf.evaluate(perfInput(db));
     return withEval ? { an: perfCache.an, ev: perfCache.ev } : perfCache.an;
   }
   function perfPublic(db, who) {
-    var an = perfOf(db), admin = who.role === 'admin', pl = {};
+    var an = perfOf(db), admin = who.role === 'admin', pl = {}, cur = an;
+    if (currentSeason(db) > 1) cur = perfCache.season || (perfCache.season = Perf.analyze(perfInput(seasonView(db)))); // המדדים האישיים לפי העונה הנוכחית. ההשפעה, השילובים והתחזית מכל העונות
     Object.keys(an.players).forEach(function (id) {
-      var r = an.players[id], mine = admin || who.pid === id, o = { pid: id, nights: r.nights, measured: r.measured, winPct: r.winPct, lossPct: r.lossPct, drawPct: r.drawPct, winsPerNight: r.winsPerNight, teamPerformance: r.teamPerformance, trend: r.trend, bestPartners: r.bestPartners };
+      var r = an.players[id], q = cur.players[id], mine = admin || who.pid === id, o = { pid: id, nights: q.nights, measured: q.measured, winPct: q.winPct, lossPct: q.lossPct, drawPct: q.drawPct, winsPerNight: q.winsPerNight, teamPerformance: q.teamPerformance, trend: q.trend, bestPartners: r.bestPartners };
       if (mine) { o.impact = r.impact; o.series = r.series; o.formPts = r.formPts; } // השפעה אישית מוצגת למנהל ולשחקן עצמו בלבד
       pl[id] = o;
     });
@@ -342,6 +363,7 @@
       eids[e.id] = 1;
       if (!/^\d{4}-\d{2}-\d{2}$/.test(e.date || '')) bad('תאריך ערב לא תקין: ' + e.id);
       if (e.status !== 'played' && e.status !== 'upcoming') bad('סטטוס ערב לא תקין: ' + e.id);
+      if (e.season !== undefined && !(isInt(e.season) && e.season >= 1)) bad('מספר עונה לא תקין: ' + e.id);
       if (!Array.isArray(e.teams) || !e.attendance || !e.stats || !e.mvp) return bad('מבנה ערב לא תקין: ' + e.id);
       var seenP = {};
       e.teams.forEach(function (t) {
@@ -457,6 +479,11 @@
         if (verr.length) throw E(400, 'קובץ גיבוי לא תקין: ' + verr.join('; '));
         Object.keys(db).forEach(function (k) { delete db[k]; }); Object.assign(db, d); db.rev = (d.rev || 0) + 1;
         return { status: 200, data: { state: publicState(db, who) }, save: true };
+      }
+      if (method === 'POST' && path === '/api/season') { // start: העונה הנוכחית עוברת לארכיון והספירה מתחילה מאפס. undo: ביטול המעבר, כל עוד לא הסתיים ערב בעונה החדשה
+        needAdmin();
+        if (body.action === 'start') startSeason(db); else if (body.action === 'undo') undoSeason(db); else throw E(400, 'פעולה לא מוכרת');
+        return done();
       }
       if (method === 'POST' && path === '/api/evenings') {
         needAdmin();
@@ -692,5 +719,5 @@
     return r;
   }
 
-  Object.assign(root, { tick: tick, setClock: function (ms) { CLOCK = ms == null ? null : +ms; }, ilToUtc: ilToUtc, lineupKey: lineupKey, perfOf: perfOf, perfPredict: perfPredict, auth: auth, METRICS: METRICS, MKEYS: MKEYS, COLORS: COLORS, SEED_EVENING: SEED_EVENING, newDb: newDb, ensureSeed: ensureSeed, handle: handle, computeStats: computeStats, suggestRatings: suggestRatings, makeDraw: makeDraw, effRatings: effRatings, evalTeams: evalTeams, teamScore: teamScore, DRAW_W: DRAW_W, violations: violations, globalConflict: globalConflict, drawColors: drawColors, participants: participants, tally: tally, validateDb: validateDb, currentEvening: currentEvening });
+  Object.assign(root, { tick: tick, setClock: function (ms) { CLOCK = ms == null ? null : +ms; }, ilToUtc: ilToUtc, lineupKey: lineupKey, perfOf: perfOf, perfPredict: perfPredict, auth: auth, METRICS: METRICS, MKEYS: MKEYS, COLORS: COLORS, SEED_EVENING: SEED_EVENING, newDb: newDb, ensureSeed: ensureSeed, handle: handle, computeStats: computeStats, currentSeason: currentSeason, seasonView: seasonView, suggestRatings: suggestRatings, makeDraw: makeDraw, effRatings: effRatings, evalTeams: evalTeams, teamScore: teamScore, DRAW_W: DRAW_W, violations: violations, globalConflict: globalConflict, drawColors: drawColors, participants: participants, tally: tally, validateDb: validateDb, currentEvening: currentEvening });
 })(typeof module !== 'undefined' && module.exports ? module.exports : (window.Core = {}));
