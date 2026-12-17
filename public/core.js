@@ -46,6 +46,7 @@
 
   var Eng = (typeof require === 'function' && typeof module !== 'undefined') ? require('./engine.js') : (typeof window !== 'undefined' ? window.Engine : null);
   var Rat = (typeof require === 'function' && typeof module !== 'undefined') ? require('./ratings.js') : (typeof window !== 'undefined' ? window.Ratings : null);
+  var Perf = (typeof require === 'function' && typeof module !== 'undefined') ? require('./performance.js') : (typeof window !== 'undefined' ? window.Performance : null);
   function snap(o) { var r = {}; ['general', 'attack', 'defense', 'fitness', 'control', 'passing'].forEach(function (k) { r[k] = o && o[k] != null ? o[k] : null; }); return r; }
   function effRatings(db) { var R = {}; Object.keys(db.official).forEach(function (id) { var o = db.official[id], g = o.general; R[id] = { general: g, attack: o.attack == null ? g : o.attack, defense: o.defense == null ? g : o.defense, fitness: o.fitness == null ? g : o.fitness, control: o.control == null ? g : o.control, passing: o.passing == null ? g : o.passing }; }); return R; }
   function newDb() {
@@ -215,6 +216,33 @@
     return { goals: goals, assists: assists, overall: ratingTrend(s, r.pid, MKEYS), defense: ratingTrend(s, r.pid, ['defense']), teamplay: ratingTrend(s, r.pid, ['passing']), fitness: ratingTrend(s, r.pid, ['fitness']), wins: seriesTrend(r.history.map(function (x) { return x.wins; }), 1) };
   }
 
+  /* ---------- מנוע הצלחה והתאמה: המודול העצמאי Performance (src/domain/performance). קריאה בלבד, אינו משנה דירוגים ---------- */
+  var perfCache = { db: null, rev: -1, key: '', an: null, ev: null };
+  function perfParams(db) { return Perf.params(db.settings && db.settings.perf); }
+  function perfInput(db) { return { players: db.players, official: db.official, evenings: db.evenings, params: db.settings && db.settings.perf }; }
+  function perfOf(db, withEval) { // מטמון לפי גרסת הנתונים והפרמטרים: החישוב רץ פעם אחת לכל שינוי
+    var key = JSON.stringify(db.settings && db.settings.perf || null);
+    if (perfCache.db !== db || perfCache.rev !== db.rev || perfCache.key !== key) perfCache = { db: db, rev: db.rev, key: key, an: Perf.analyze(perfInput(db)), ev: null };
+    if (withEval && !perfCache.ev) perfCache.ev = Perf.evaluate(perfInput(db));
+    return withEval ? { an: perfCache.an, ev: perfCache.ev } : perfCache.an;
+  }
+  function perfPublic(db, who) {
+    var an = perfOf(db), admin = who.role === 'admin', pl = {};
+    Object.keys(an.players).forEach(function (id) {
+      var r = an.players[id], mine = admin || who.pid === id, o = { pid: id, nights: r.nights, measured: r.measured, winPct: r.winPct, lossPct: r.lossPct, drawPct: r.drawPct, winsPerNight: r.winsPerNight, teamPerformance: r.teamPerformance, trend: r.trend, bestPartners: r.bestPartners };
+      if (mine) { o.impact = r.impact; o.series = r.series; o.formPts = r.formPts; } // השפעה אישית מוצגת למנהל ולשחקן עצמו בלבד
+      pl[id] = o;
+    });
+    var out = { version: an.version, params: { tau: an.params.tau, nu: an.params.nu }, min: an.min, meta: an.meta, drawModel: an.drawModel, formula: an.formula, players: pl, text: Perf.INSUFFICIENT };
+    if (admin) { out.chem = Perf.chemistryForDraw(an); out.pairs = an.pairs.filter(function (q) { return q.score != null; }).slice(0, 40).concat(an.pairs.filter(function (q) { return q.score == null; }).slice(0, 20)); }
+    return out;
+  }
+  // תחזית להרכבים נתונים (רשימת רשימות של שחקנים). כשל בחישוב אינו חוסם הגרלה
+  function perfPredict(db, teams) {
+    var an = perfOf(db), ctx = Perf.contextFrom(an, db.official); ctx.nEvenings = an.meta.evenings; ctx.at = now();
+    return Perf.predict(teams, ctx);
+  }
+
   /* ---------- הצעות לעדכון דירוג: המודול העצמאי Ratings (src/domain/ratings) ---------- */
   function suggestRatings(db) {
     return Rat.recommend({ players: db.players, official: db.official, submissions: db.submissions, peerSubs: latestSubs(db, null, true), stats: computeStats(db), dismissed: db.dismissed });
@@ -341,12 +369,13 @@
       settings: Eng.normalizeSettings(db.settings),
       ratingHistory: db.ratingHistory,
       evenings: db.evenings.map(function (e) {
-        var o = clone(e); delete o.log; delete o.base; o.mvpCounts = tally(e.mvp); delete o.mvp;
+        var o = clone(e); delete o.log; delete o.base; o.mvpCounts = tally(e.mvp); delete o.mvp; if (!admin) delete o.prediction;
         if (admin) { o.mvp = e.mvp; var last = null; for (var i = e.log.length - 1; i >= 0; i--) if (!e.log[i].undone) { last = e.log[i]; break; } o.lastAction = last; o.events = e.log.filter(function (a) { return LIVE[a.kind]; }).slice(-80); o.lineupHistory = e.lineupHistory || []; }
         else if (who.pid) o.myVote = e.mvp[who.pid] || null;
         return o;
       })
     };
+    s.perf = perfPublic(db, who);
     if (admin) { s.submissions = db.submissions; s.suggestions = suggestRatings(db); }
     else if (who.pid) s.mySubmissions = latestSubs(db, function (x) { return x.rater === who.pid; });
     return s;
@@ -364,6 +393,23 @@
       function getPl(id) { var p = db.players.find(function (x) { return x.id === id; }); if (!p) throw E(404, 'שחקן לא נמצא'); return p; }
 
       if (method === 'GET' && path === '/api/state') return { status: 200, data: publicState(db, who) };
+      if (method === 'GET' && path === '/api/performance') { needAdmin(); var pe = perfOf(db, true), an0 = Object.assign({}, pe.an); return { status: 200, data: { analysis: an0, evaluation: pe.ev } }; }
+      if (method === 'POST' && path === '/api/predict') { // תחזית להרכבים: teams = רשימת רשימות של שחקנים, או evening = מזהה ערב עם הרכבים
+        needAdmin(); var tms = body.teams;
+        if (!tms && body.evening) { var pev = getEv(String(body.evening)); tms = (pev.teams || []).map(function (t) { return t.pids; }); }
+        if (!Array.isArray(tms) || tms.length < 2 || tms.length > 6 || tms.some(function (t) { return !Array.isArray(t) || !t.length; })) throw E(400, 'יש לשלוח לפחות שני הרכבים');
+        var seenQ = {}; tms.forEach(function (t) { t.forEach(function (x) { getPl(x); if (!db.official[x]) throw E(400, 'לשחקן אין דירוג'); if (seenQ[x]) throw E(400, 'שחקן מופיע פעמיים'); seenQ[x] = 1; }); });
+        return { status: 200, data: { prediction: perfPredict(db, tms) } };
+      }
+      if (method === 'POST' && path === '/api/performance/calibrate') { // כיול τ/ν של מודל התחזית. מוחל רק בפעולה מפורשת של המנהל (apply:true). אינו נוגע בדירוגים
+        needAdmin(); var pe2 = perfOf(db, true);
+        if (!body.apply) return { status: 200, data: { evaluation: pe2.ev, params: pe2.an.params } };
+        var np = { tau: body.tau != null ? Number(body.tau) : (pe2.ev && pe2.ev.suggestedTau), nu: body.nu != null ? Number(body.nu) : undefined };
+        if (np.tau == null) throw E(409, 'אין הצעת כיול זמינה. יש לציין τ במפורש או להמתין לנתונים.');
+        var verrs = Perf.validateParams(np); if (verrs.length) throw E(400, verrs.join('; '));
+        var cur = db.settings.perf || {}; db.settings.perf = { tau: np.tau, nu: np.nu != null ? np.nu : cur.nu, appliedAt: now() }; if (db.settings.perf.nu == null) delete db.settings.perf.nu;
+        db.rev++; return { status: 200, data: { state: publicState(db, who) }, save: true };
+      }
       if (method === 'GET' && path === '/api/backup') { needAdmin(); return { status: 200, data: db }; }
       if (method === 'POST' && path === '/api/restore') {
         needAdmin(); var d = body.db, verr = validateDb(d);
@@ -435,6 +481,7 @@
           ev.draw = { savedAt: now(), strength: evS.scores.map(function (x) { return Math.round(x * 100) / 100; }), gap: Math.round(evS.gapPts * 100) / 100, k: teams.length, meta: cleanMeta(body.meta) };
           ev.ratingSnapshot = {}; teams.forEach(function (t) { t.pids.forEach(function (x) { ev.ratingSnapshot[x] = snap(db.official[x]); }); }); delete ev.ratingSnapshotSource; // דירוגים כפי שהיו בעת ההגרלה
           ev.stats = {}; ev.log = []; ev.mvp = {}; delete ev.base; lineupLog(ev, 'draw', { gap: ev.draw.gap });
+          try { ev.prediction = perfPredict(db, teams.map(function (t) { return t.pids; })); } catch (e) { delete ev.prediction; } // תיעוד התחזית כפי שהוצגה בעת ההגרלה
           Object.keys(seenP).forEach(function (x) { ev.attendance[x] = 'yes'; });
           return done();
         }
@@ -554,6 +601,7 @@
       }
       if (method === 'POST' && path === '/api/settings') { // הגדרות מנוע האיזון: משקלים (סכום 100%), גמישות, העדפות סגנון
         needAdmin(); var ns; try { ns = Eng.normalizeSettings(body); } catch (e) { throw E(400, e.message); }
+        if (db.settings && db.settings.perf) ns.perf = db.settings.perf; // פרמטרי מודל התחזית אינם חלק מהגדרות האיזון ונשמרים
         db.settings = ns; return done();
       }
       if (method === 'POST' && path === '/api/dismiss') { needAdmin(); if (db.dismissed.indexOf(body.key) < 0) db.dismissed.push(String(body.key)); return done(); }
@@ -564,5 +612,5 @@
     }
   }
 
-  Object.assign(root, { auth: auth, METRICS: METRICS, MKEYS: MKEYS, COLORS: COLORS, SEED_EVENING: SEED_EVENING, newDb: newDb, ensureSeed: ensureSeed, handle: handle, computeStats: computeStats, suggestRatings: suggestRatings, makeDraw: makeDraw, effRatings: effRatings, evalTeams: evalTeams, teamScore: teamScore, DRAW_W: DRAW_W, violations: violations, globalConflict: globalConflict, drawColors: drawColors, participants: participants, tally: tally, validateDb: validateDb, currentEvening: currentEvening });
+  Object.assign(root, { perfOf: perfOf, perfPredict: perfPredict, auth: auth, METRICS: METRICS, MKEYS: MKEYS, COLORS: COLORS, SEED_EVENING: SEED_EVENING, newDb: newDb, ensureSeed: ensureSeed, handle: handle, computeStats: computeStats, suggestRatings: suggestRatings, makeDraw: makeDraw, effRatings: effRatings, evalTeams: evalTeams, teamScore: teamScore, DRAW_W: DRAW_W, violations: violations, globalConflict: globalConflict, drawColors: drawColors, participants: participants, tally: tally, validateDb: validateDb, currentEvening: currentEvening });
 })(typeof module !== 'undefined' && module.exports ? module.exports : (window.Core = {}));

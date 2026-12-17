@@ -11,7 +11,7 @@ let db = repo.load(Core.newDb, Core.ensureSeed);
 if (repo.importReport) console.log('יובאו נתונים מ-db.json ל-SQLite ואומתו:', JSON.stringify(repo.importReport.counts), '(db.json נשמר ללא שינוי)');
 if (process.env.ADMIN_KEY && db.adminKey !== process.env.ADMIN_KEY) { db.adminKey = process.env.ADMIN_KEY; save(); }
 function save() { repo.save(db); }
-const STATIC = { '/': ['index.html', 'text/html; charset=utf-8'], '/core.js': ['core.js', 'text/javascript; charset=utf-8'], '/summary.js': ['summary.js', 'text/javascript; charset=utf-8'], '/engine.js': ['engine.js', 'text/javascript; charset=utf-8'], '/ratings.js': ['ratings.js', 'text/javascript; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/style.css': ['style.css', 'text/css; charset=utf-8'] };
+const STATIC = { '/': ['index.html', 'text/html; charset=utf-8'], '/core.js': ['core.js', 'text/javascript; charset=utf-8'], '/summary.js': ['summary.js', 'text/javascript; charset=utf-8'], '/engine.js': ['engine.js', 'text/javascript; charset=utf-8'], '/ratings.js': ['ratings.js', 'text/javascript; charset=utf-8'], '/performance.js': ['performance.js', 'text/javascript; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/style.css': ['style.css', 'text/css; charset=utf-8'] };
 
 // כותרות אבטחה לכל תשובה. Referrer-Policy חשוב במיוחד: הקישור האישי נושא את המפתח (?k=) ואסור שיזלוג לאתרים אחרים
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";

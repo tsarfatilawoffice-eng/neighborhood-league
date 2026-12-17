@@ -5,7 +5,7 @@
   "scripts": {
     "build": "node scripts/build.js",
     "start": "node scripts/build.js && node server.js",
-    "test": "node scripts/build.js && node tests/unit/build-sync.test.js && node tests/unit/ratings.test.js && node tests/integration/sqlite.test.js && node tests/integration/snapshot.test.js && node tests/integration/events.test.js && node tests/integration/server.test.js && node tests/integration/performance.test.js && node test.js && node test-engine.js",
+    "test": "node scripts/build.js && node tests/unit/build-sync.test.js && node tests/unit/ratings.test.js && node tests/integration/sqlite.test.js && node tests/integration/snapshot.test.js && node tests/integration/events.test.js && node tests/integration/server.test.js && node tests/integration/load.test.js && node test.js && node test-engine.js && node tests/unit/performance.test.js && node tests/unit/engine-chem.test.js && node tests/integration/perf-engine.test.js",
     "build-demo": "node scripts/build.js && node build-demo.js"
   },
   "engines": {

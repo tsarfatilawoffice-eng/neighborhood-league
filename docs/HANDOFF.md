@@ -54,3 +54,7 @@ scripts/run-e2e.sh       # בדיקות טלפון (דורש Playwright ו-Pytho
 
 ## 7. מבנה הקבצים
 `server.js`, `src/`, `public/`, `scripts/` (build, export-json, run-e2e), `tests/{unit,integration,e2e}`, `test.js`, `test-engine.js`, `build-demo.js`, `docs/` (ARCHITECTURE, OPERATIONS, TESTING, HANDOFF), `README.md`.
+
+## עדכון 17.12.2026 – מנוע הצלחה והתאמה
+מודול חדש `src/domain/performance/performance.js` (ראו ARCHITECTURE סעיף "מנוע הצלחה והתאמה"). נתיבי API חדשים: `GET /api/performance`, `POST /api/predict`, `POST /api/performance/calibrate` (מנהל בלבד). בלשוניות: כרטיסי "מדדי הצלחה" ו"השילובים המוצלחים" בפרופיל שחקן, שילובים בסטטיסטיקה, כרטיס תחזית במסך ההגרלה, לשונית "מודל" למנהל. בדיקות חדשות: `tests/unit/performance.test.js`, `tests/unit/engine-chem.test.js`, `tests/integration/perf-engine.test.js`, `tests/e2e/ui_perf.py` (הבדיקה הישנה של זמני שרת שונתה ל-`load.test.js`).
+מגבלה: ערב אחד בלבד ללא הפסדים/תיקו מדודים, לכן רוב המדדים מציגים "טרם נאסף מספיק מידע" עד שיצטברו ערבים.

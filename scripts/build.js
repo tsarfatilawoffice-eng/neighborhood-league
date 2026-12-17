@@ -6,6 +6,7 @@ const ROOT = path.join(__dirname, '..');
 const MAP = [
   ['src/domain/team-draw/engine.js', 'public/engine.js'],
   ['src/domain/ratings/ratings.js', 'public/ratings.js'],
+  ['src/domain/performance/performance.js', 'public/performance.js'],
   ['src/domain/summary/summary.js', 'public/summary.js'],
   ['src/application/core.js', 'public/core.js']
 ];

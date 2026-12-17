@@ -6,7 +6,7 @@
  *   1. פער בציון המשוקלל בין הקבוצה החזקה לחלשה (בקפיצות של רבע נקודה)
  *   2. חוסר איזון בכל אחד מששת המדדים בנפרד (סכום טווחי הממוצעים, בקפיצות של 0.1)
  *   3. העדפות סגנון משחק גמישות
- *   4. גיוון מול הרכבי הערבים הקודמים (ותוספת קטנה להצלחת שילובים כשיש נתונים)
+ *   4. גיוון מול הרכבי הערבים הקודמים, ושבירת שוויון בין הרכבים שקולים לפי כוח צפוי כולל התאמה (חסום, אינו משנה את איזון הדירוגים)
  * החיפוש מלא (כל החלוקות, עם סינון מוקדם) כשמספר החלוקות סביר, אחרת חיפוש עם מגבלת זמן, והדבר מוצהר בתוצאה.
  */
 (function (root) {
@@ -51,11 +51,12 @@
     MK.forEach(function (k, j) { f[8 + j] = r[k] <= 2 ? 1 : 0; });
     return f;
   }
-  // in: { ids, ratings:{id:{six, כבר אפקטיביים}}, traits:{id}, adj:{id:נקודות}, prevTeams:[[ids]], synergy:{"a|b":ערך}, settings, k }
+  // in: { ids, ratings:{id:{six, כבר אפקטיביים}}, traits:{id}, adj:{id:נקודות}, prevTeams:[[ids]], chem:{"a|b":נקודות כוח, חסומות}, chemCap, settings, k }
+  // chem משמש רק לשבירת שוויון בין הרכבים שקולים באיזון הדירוגים (ראו finalize). הוא אינו מקרב צמדים שהצליחו ואינו משנה את עלות האיזון.
   function buildCtx(inp) {
     var st = normalizeSettings(inp.settings), ids = inp.ids.slice(), n = ids.length, k = inp.k || 0;
     ids.sort(function (a, b) { return inp.ratings[b].general - inp.ratings[a].general; }); // דירוגים גבוהים קודם: סינון מוקדם יעיל יותר
-    var c = { ids: ids, n: n, k: k, st: st, pidx: {}, m: new Float64Array(n * 6), score: new Float64Array(n), flags: [], lvl: new Int8Array(n), adj: new Float64Array(n), pc: null, sy: null, styles: st.styles.filter(function (s) { return s.enabled; }) };
+    var c = { ids: ids, n: n, k: k, st: st, pidx: {}, m: new Float64Array(n * 6), score: new Float64Array(n), flags: [], lvl: new Int8Array(n), adj: new Float64Array(n), pc: null, ch: null, chemCap: inp.chemCap || 1.5, styles: st.styles.filter(function (s) { return s.enabled; }) };
     ids.forEach(function (id, i) {
       c.pidx[id] = i; var r = inp.ratings[id], sc = 0;
       MK.forEach(function (key, j) { c.m[i * 6 + j] = r[key]; sc += st.weights[key] * r[key] / 5; });
@@ -66,9 +67,9 @@
       c.pc = new Float64Array(n * n);
       inp.prevTeams.forEach(function (tm) { for (var a = 0; a < tm.length; a++) for (var b = a + 1; b < tm.length; b++) { var i = c.pidx[tm[a]], j = c.pidx[tm[b]]; if (i != null && j != null) { c.pc[i * n + j] += 1; c.pc[j * n + i] += 1; } } });
     }
-    if (inp.synergy && Object.keys(inp.synergy).length) {
-      c.sy = new Float64Array(n * n);
-      Object.keys(inp.synergy).forEach(function (key) { var p = key.split('|'), i = c.pidx[p[0]], j = c.pidx[p[1]]; if (i != null && j != null) { c.sy[i * n + j] = inp.synergy[key]; c.sy[j * n + i] = inp.synergy[key]; } });
+    if (inp.chem && Object.keys(inp.chem).length) {
+      c.ch = new Float64Array(n * n);
+      Object.keys(inp.chem).forEach(function (key) { var p = key.split('|'), i = c.pidx[p[0]], j = c.pidx[p[1]]; if (i != null && j != null) { c.ch[i * n + j] = inp.chem[key]; c.ch[j * n + i] = inp.chem[key]; } });
     }
     if (k) { var base = Math.floor(n / k), ex = n % k; c.caps = []; for (var t = 0; t < k; t++) c.caps.push(base + (t < ex ? 1 : 0)); }
     return c;
@@ -111,13 +112,17 @@
       });
       if (c5 > 1) hv += c5 - 1; if (c4 > 1) hv += c4 - 1;
       scores.push(tm.length ? ss / tm.length : 0); means.push(ms.map(function (x) { return tm.length ? x / tm.length : 0; }));
-      for (var a = 0; a < tm.length; a++) for (var b = a + 1; b < tm.length; b++) { var i2 = c.pidx[tm[a]], j2 = c.pidx[tm[b]]; if (c.pc) rep += c.pc[i2 * c.n + j2]; if (c.sy) rep -= 0.5 * c.sy[i2 * c.n + j2]; }
+      for (var a = 0; a < tm.length; a++) for (var b = a + 1; b < tm.length; b++) { var i2 = c.pidx[tm[a]], j2 = c.pidx[tm[b]]; if (c.pc) rep += c.pc[i2 * c.n + j2]; }
     });
-    var sc = styleCost(c, cnt, tot, k), gap = Math.max.apply(0, scores) - Math.min.apply(0, scores), imb = 0, perMetric = [];
+    var sc = styleCost(c, cnt, tot, k), gap = Math.max.apply(0, scores) - Math.min.apply(0, scores), imb = 0, perMetric = [], pred = null, predGap = null;
+    if (c.ch) { // כוח צפוי = ציון הדירוגים + תיקון התאמה חסום. מידע בלבד ושובר שוויון, לא נכנס לעלות
+      pred = teams.map(function (tm, t) { var cs = 0, np = 0; for (var a = 0; a < tm.length; a++) for (var b = a + 1; b < tm.length; b++) { cs += c.ch[c.pidx[tm[a]] * c.n + c.pidx[tm[b]]]; np++; } return scores[t] + (np ? Math.max(-c.chemCap, Math.min(c.chemCap, cs / np)) : 0); });
+      predGap = Math.max.apply(0, pred) - Math.min.apply(0, pred);
+    }
     for (var j = 0; j < 6; j++) { var col = means.map(function (m) { return m[j]; }), r = Math.max.apply(0, col) - Math.min.apply(0, col); perMetric.push(r); imb += r; }
     var sizes = teams.map(function (t) { return t.length; }), sizeViol = Math.max.apply(0, sizes) - Math.min.apply(0, sizes) > 1 ? 1 : 0;
     var hvAll = hv + sc.hard + sizeViol;
-    return { scores: scores, means: means, gapPts: gap, imb: imb, perMetric: perMetric, hv45: hv, hvStyle: sc.hard, sizeViol: sizeViol, hv: hvAll, soft: sc.soft, pen: sc.pen, rep: rep, cost: tierCost(hvAll, gap, imb, sc.soft, rep) };
+    return { scores: scores, means: means, gapPts: gap, imb: imb, perMetric: perMetric, hv45: hv, hvStyle: sc.hard, sizeViol: sizeViol, hv: hvAll, soft: sc.soft, pen: sc.pen, rep: rep, predScores: pred, predGapPts: predGap, cost: tierCost(hvAll, gap, imb, sc.soft, rep) };
   }
 
   /* ---------- ספירת חלוקות ---------- */
@@ -142,7 +147,7 @@
     var size = new Int32Array(k), sum = new Float64Array(k * 6), ssum = new Float64Array(k), c5 = new Int32Array(k), c4 = new Int32Array(k), cnt = new Int32Array(k * NF), tot = new Int32Array(NF), repT = new Float64Array(k), mem = [], a = new Uint8Array(n);
     for (q = 0; q < k; q++) mem.push([]);
     for (var i = 0; i < n; i++) for (var f = 0; f < NF; f++) tot[f] += c.flags[i][f];
-    var hasPC = !!(c.pc || c.sy), pc = c.pc, sy = c.sy;
+    var hasPC = !!c.pc, pc = c.pc;
     var leaves = 0, legal = 0, stopped = false, bestCost = Infinity, main = [], pool = [], minHv = Infinity, gqMin = Infinity, means = new Float64Array(k * 6), msc = new Float64Array(k);
     function leaf() {
       leaves++;
@@ -184,7 +189,7 @@
         if (size[t] === 0) { if (seenEmptyCap === caps[t]) continue; seenEmptyCap = caps[t]; } // שבירת סימטריה: קבוצות ריקות בגודל זהה שקולות
         if (prune45 && ((n45[p] === 5 && c5[t] >= 1) || (n45[p] === 4 && c4[t] >= 1))) continue;
         var dRep = 0;
-        if (hasPC) { var mm = mem[t]; for (var z = 0; z < mm.length; z++) { if (pc) dRep += pc[p * n + mm[z]]; if (sy) dRep -= 0.5 * sy[p * n + mm[z]]; } }
+        if (hasPC) { var mm = mem[t]; for (var z = 0; z < mm.length; z++) { if (pc) dRep += pc[p * n + mm[z]]; } }
         place(p, t, 1); a[p] = t; mem[t].push(p); repT[t] += dRep;
         rec(p + 1);
         repT[t] -= dRep; mem[t].pop(); place(p, t, -1);
@@ -196,9 +201,15 @@
   }
   function decode(c, a) { var teams = []; for (var t = 0; t < c.k; t++) teams.push([]); for (var i = 0; i < c.n; i++) teams[a[i]].push(c.ids[i]); return teams; }
   function pick(arr, rng) { return arr[Math.floor(rng() * arr.length)]; }
+  // בין הרכבים שקולים לחלוטין באיזון הדירוגים (אותה עלות מדורגת) בוחרים את זה שהפער הצפוי שלו, כולל התאמה, הקטן ביותר. בלי נתוני התאמה: בחירה אקראית כמו קודם
+  function pickPredicted(c, cands, rng) {
+    if (!c.ch || cands.length < 2) return pick(cands, rng);
+    var sc = cands.map(function (t) { return Math.round(evaluate(c, t).predGapPts * 100); }), m = Math.min.apply(0, sc), top = cands.filter(function (t, i) { return sc[i] === m; });
+    return pick(top, rng);
+  }
   function finalize(c, r) {
-    var cands = r.main.map(function (e) { return decode(c, e.a); }), best = pick(cands, r.rng), ev = evaluate(c, best);
-    var seen = {}, out = { method: r.method, complete: r.complete, estPartitions: r.est, leaves: r.leaves, legal: r.legal, ms: Date.now() - r.t0, infeasible: r.minHv > 0, minHv: r.minHv, cands: cands, tol: r.main.length > 1 || true, best: best, eval: ev, ties: cands.length };
+    var cands = r.main.map(function (e) { return decode(c, e.a); }), best = pickPredicted(c, cands, r.rng), ev = evaluate(c, best);
+    var seen = {}, out = { method: r.method, complete: r.complete, estPartitions: r.est, leaves: r.leaves, legal: r.legal, ms: Date.now() - r.t0, infeasible: r.minHv > 0, minHv: r.minHv, cands: cands, tol: r.main.length > 1 || true, best: best, eval: ev, ties: cands.length, chemUsed: !!c.ch };
     seen[keyOf(best)] = 1;
     // אלטרנטיבות: מתוך הפתרונות שפערם קרוב למינימלי, ללא פשרה משמעותית באיזון
     var pool = r.pool.map(function (e) { return { e: e, teams: decode(c, e.a) }; }), alts = [{ kind: 'balance', title: 'האיזון המתמטי הטוב ביותר', teams: best, ev: ev }];
@@ -235,7 +246,7 @@
       if (cur <= best + tol) found.push({ cost: cur, teams: teams.map(function (z) { return z.slice(); }) });
     }
     var seen = {}, uniq = []; found.forEach(function (e) { var kk = keyOf(e.teams); if (!seen[kk]) { seen[kk] = 1; uniq.push(e); } });
-    var chosen = pick(uniq, rng), ev = evaluate(c, chosen.teams);
+    var chosenT = pickPredicted(c, uniq.map(function (e) { return e.teams; }), rng), chosen = uniq.filter(function (e) { return e.teams === chosenT; })[0], ev = evaluate(c, chosen.teams);
     return { method: 'heuristic', complete: false, estPartitions: est, leaves: leaves, legal: null, ms: Date.now() - t0, infeasible: ev.hv > 0, minHv: ev.hv, cands: uniq.map(function (e) { return e.teams; }), best: chosen.teams, eval: ev, ties: uniq.length, alts: [{ kind: 'balance', title: 'האיזון הטוב ביותר שנמצא', teams: chosen.teams, ev: ev }] };
   }
 
