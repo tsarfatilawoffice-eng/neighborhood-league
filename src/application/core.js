@@ -94,7 +94,7 @@
   function auth(db, key) {
     if (!key) return null;
     if (key === db.adminKey) return { role: 'admin' };
-    if (db.settings && db.settings.viewKey && key === db.settings.viewKey) return { role: 'viewer' }; // קישור צפייה בלבד
+    if (db.settings && db.settings.viewKey && String(key).toLowerCase() === String(db.settings.viewKey).toLowerCase()) return { role: 'viewer' }; // קוד או קישור צפייה בלבד. בלי הבחנה בין אותיות גדולות לקטנות, כי הקוד מוקלד ביד
     var p = db.players.find(function (x) { return x.key === key; });
     return p && p.active ? { role: 'player', pid: p.id } : null;
   }
@@ -505,7 +505,13 @@
       }
       if (method === 'GET' && path === '/api/photos') { var ph = {}; db.players.forEach(function (p) { if (p.photo) ph[p.id] = p.photo; }); return { status: 200, data: { photos: ph } }; }
       if (method === 'POST' && path === '/api/view-link') { // קישור צפייה בלבד: יצירה, החלפה וביטול
-        needAdmin(); db.settings = db.settings || Eng.defaultSettings(); if (body.action === 'create') db.settings.viewKey = 'v' + randKey(15); else if (body.action === 'revoke') delete db.settings.viewKey; else throw E(400, 'פעולה לא מוכרת'); return done();
+        needAdmin(); db.settings = db.settings || Eng.defaultSettings(); if (body.action === 'create') db.settings.viewKey = 'v' + randKey(15);
+        else if (body.action === 'set') { // קוד כניסה לכולם שהמנהל בוחר. אותיות באנגלית וספרות בלבד, כי הקוד נשלח בכותרת HTTP
+          var vc = String(body.code == null ? '' : body.code).trim().toLowerCase();
+          if (!/^[a-z0-9]{4,30}$/.test(vc)) throw E(400, 'הקוד צריך להיות 4 עד 30 תווים: אותיות באנגלית וספרות בלבד');
+          if (vc === String(db.adminKey).toLowerCase() || db.players.some(function (p) { return String(p.key).toLowerCase() === vc; })) throw E(400, 'הקוד הזה כבר בשימוש. יש לבחור קוד אחר');
+          db.settings.viewKey = vc;
+        } else if (body.action === 'revoke') delete db.settings.viewKey; else throw E(400, 'פעולה לא מוכרת'); return done();
       }
       if (method === 'POST' && path === '/api/privacy') { needAdmin(); db.settings = db.settings || Eng.defaultSettings(); if (body.hideRatings) db.settings.hideRatings = true; else delete db.settings.hideRatings; return done(); }
       if (method === 'GET' && path === '/api/backup') { needAdmin(); return { status: 200, data: db }; }

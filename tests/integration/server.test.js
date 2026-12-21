@@ -67,6 +67,12 @@ async function up() { for (let i = 0; i < 40; i++) { try { const r = await fetch
   const snapNow = JSON.stringify((await api(ADMIN, 'GET', '/api/state')).data.evenings.map(e => [e.id, e.stats, e.teams])); srv.kill('SIGKILL'); await sleep(300); srv = start(); await up();
   ok(JSON.stringify((await api(ADMIN, 'GET', '/api/state')).data.evenings.map(e => [e.id, e.stats, e.teams])) === snapNow, 'הפעלה מחדש (קריסה חדה): כל הנתונים נשמרו');
   ok((await api(pk, 'GET', '/api/state')).status === 200, 'קישורי שחקנים ממשיכים לעבוד אחרי הפעלה מחדש');
+  // --- בלימת ניחושים של קוד כניסה ---
+  { const codes = []; for (let i = 0; i < 20; i++) codes.push((await api('guess' + i, 'GET', '/api/state')).status);
+    ok(codes.every(c => c === 401), '20 ניסיונות שגויים ראשונים: 401');
+    const blocked = await api('guess-x', 'GET', '/api/state'); ok(blocked.status === 429 && /ניסיונות/.test(blocked.data.error), 'הניסיון השגוי ה-21: 429 עם הסבר');
+    ok((await api('guess-y', 'GET', '/api/audit')).status === 429 && (await api('guess-z', 'POST', '/api/backup-now', {})).status === 429, 'החסימה חלה גם על יומן וגיבוי');
+    ok((await api(ADMIN, 'GET', '/api/state')).status === 200 && (await api(pk, 'GET', '/api/state')).status === 200 && (await api('', 'GET', '/api/state')).status === 401, 'מפתח נכון ממשיך לעבוד בזמן החסימה, ובלי מפתח 401 רגיל'); }
   const hz = (await api('', 'GET', '/healthz')).data; ok(hz.ok && hz.demo === false && hz.schema === 3, 'healthz: demo כבוי וסכימה 3');
   srv.kill(); await sleep(200);
   ok(fs.existsSync(path.join(dir, 'league.sqlite')), 'קובץ המסד קיים'); console.log(pass + ' עברו, ' + fail + ' נכשלו'); process.exit(fail ? 1 : 0);

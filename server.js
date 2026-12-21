@@ -20,9 +20,19 @@ function secure(req, res) {
   res.setHeader('Content-Security-Policy', CSP); res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   if (req.headers['x-forwarded-proto'] === 'https') res.setHeader('Strict-Transport-Security', 'max-age=31536000'); // HTTPS מסופק על ידי מארח הפריסה (פרוקסי)
 }
+// בלימת ניחושים: אחרי 20 מפתחות שגויים מאותה כתובת בתוך 10 דקות, ניסיונות שגויים נוספים נדחים. מפתח נכון ממשיך לעבוד תמיד
+const FAILS = new Map(), FAIL_MAX = +process.env.FAIL_MAX || 20, FAIL_WIN = 10 * 60 * 1000;
+setInterval(() => { const now = Date.now(); for (const [ip, f] of FAILS) if (now - f.t > FAIL_WIN) FAILS.delete(ip); }, 60000).unref();
+function guessBlocked(req) {
+  const key = req.headers['x-key']; if (!key || Core.auth(db, key)) return false;
+  const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim(), now = Date.now();
+  let f = FAILS.get(ip); if (!f || now - f.t > FAIL_WIN) { f = { n: 0, t: now }; FAILS.set(ip, f); }
+  return ++f.n > FAIL_MAX;
+}
 const SRV = http.createServer((req, res) => {
   secure(req, res);
   const url = req.url.split('?')[0];
+  if (url.startsWith('/api/') && guessBlocked(req)) { res.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end('{"error":"יותר מדי ניסיונות כניסה שגויים. יש לנסות שוב בעוד כמה דקות"}'); return; }
   if (url === '/healthz') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: true, demo: false, players: db.players.length, schema: repo.store.version() })); return; }
   if (url === '/api/backup-now' && req.method === 'POST') { // גיבוי עקבי ידני של מסד הנתונים (מנהל בלבד)
     const who = Core.auth(db, req.headers['x-key']);

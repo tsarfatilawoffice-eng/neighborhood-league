@@ -72,7 +72,7 @@ function load() {
   return call('GET', '/api/state').then(function (r) {
     if (r.status === 200) { if (!PEND.length) { S = r.data; recompute(); } LOGIN_ERR = ''; }
     else if (r.status === 0 && S) { /* אין חיבור: ממשיכים עם מה שיש */ }
-    else { S = null; LOGIN_ERR = r.status === 401 ? 'הקישור אינו מזוהה, בוטל, או שהשחקן אינו פעיל. יש לפנות למנהל לקבלת קישור חדש.' : (r.data.error || 'שגיאה'); }
+    else { S = null; LOGIN_ERR = r.status === 401 ? 'הקוד או הקישור אינו מזוהה, בוטל, או שהשחקן אינו פעיל. יש לפנות למנהל.' : (r.data.error || 'שגיאה'); }
     render(); return r;
   });
 }
@@ -356,8 +356,8 @@ function matchTbl(ev) {
 function vSchedule(ev) {
   var adm = isAdmin(), ms = ev.matches || [], cur = Math.min(U.rec.cur || 0, Math.max(0, ms.length - 1)), h = '';
   h += '<div class="card"><h2>סדר משחקים ושעון</h2>';
-  h += '<div class="center" style="padding:6px 0"><div id="clk" style="font-size:54px;font-weight:800;letter-spacing:2px">' + clkTxt() + '</div><div class="small muted">שעון המשחק פועל במכשיר הזה בלבד' + (CLK.left <= 0 && !CLK.run ? ' · הזמן נגמר' : '') + '</div></div>';
-  if (adm) h += '<div class="grid2"><button class="btn ' + (CLK.run ? 'sec' : '') + '" data-act="clkToggle">' + (CLK.run ? 'עצירה' : CLK.left < CLK.total && CLK.left > 0 ? 'המשך' : 'התחלה') + '</button><button class="btn sec" data-act="clkReset">איפוס</button></div><div class="row sp" style="margin-top:8px"><span class="small muted">אורך משחק (דקות)</span><div class="step"><button data-act="clkLen" data-d="-1">−</button><b>' + Math.round(CLK.total / 60) + '</b><button class="p" data-act="clkLen" data-d="1">+</button></div></div>';
+  h += '<div class="center" style="padding:6px 0"><div id="clk" style="font-size:54px;font-weight:800;letter-spacing:2px">' + clkTxt() + '</div><div class="small muted">שעון המשחק פועל במכשיר הזה בלבד' + (CLK.extra ? ' · כולל ' + (CLK.extra === 1 ? 'דקת הארכה' : CLK.extra + ' דקות הארכה') : '') + (CLK.left <= 0 && !CLK.run ? ' · הזמן נגמר' : '') + '</div></div>';
+  if (adm) h += '<div class="grid2"><button class="btn ' + (CLK.run ? 'sec' : '') + '" data-act="clkToggle">' + (CLK.run ? 'עצירה' : CLK.left < CLK.total + 60 * (CLK.extra || 0) && CLK.left > 0 ? 'המשך' : 'התחלה') + '</button><button class="btn sec" data-act="clkReset">איפוס</button></div><button class="btn sec block" style="margin-top:8px" data-act="clkExtra"' + ((CLK.extra || 0) >= 10 ? ' disabled' : '') + '>+ דקת הארכה</button><div class="row sp" style="margin-top:8px"><span class="small muted">אורך משחק (דקות)</span><div class="step"><button data-act="clkLen" data-d="-1">−</button><b>' + Math.round(CLK.total / 60) + '</b><button class="p" data-act="clkLen" data-d="1">+</button></div></div>';
   if (!ms.length) h += adm ? '<button class="btn sec block" style="margin-top:10px" data-act="mGen">יצירת סדר משחקים (סבב בין הקבוצות)</button>' : '<p class="muted small">סדר המשחקים עדיין לא נקבע.</p>';
   else {
     h += '<div style="margin-top:10px">' + ms.map(function (m, i) {
@@ -716,7 +716,7 @@ var AHE = { yes: 'מגיע', no: 'לא מגיע', maybe: 'אולי', pre: 'טר�
 function auditHe(d) { return String(d).split(' ').map(function (w) { return AHE[w] || w; }).join(' '); }
 function accessPanel() {
   var vk = S.settings.viewKey, hr = S.settings.hideRatings, h = '';
-  h += card('קישור צפייה בלבד', '<p class="small muted">מי שמחזיק בקישור רואה הרכבים שפורסמו, כתבות וסטטיסטיקה. הוא אינו רואה דירוגים ואינו יכול לשנות דבר.</p>' + (vk ? '<div class="grid2"><button class="btn" data-act="viewCopy">העתקת הקישור</button><button class="btn danger" data-act="viewDo" data-a="revoke">ביטול הקישור</button></div>' : '<button class="btn block" data-act="viewDo" data-a="create">יצירת קישור צפייה</button>'), 'users');
+  h += card('קוד כניסה לכולם (צפייה בלבד)', '<p class="small muted">קוד אחד שכל החברים מקלידים במסך הכניסה. מי שנכנס איתו רואה הרכבים שפורסמו, כתבות וסטטיסטיקה. הוא אינו רואה דירוגים ואינו יכול לשנות דבר.</p>' + (vk ? '<div class="frow"><span>הקוד הנוכחי</span><b style="direction:ltr">' + esc(vk) + '</b></div>' : '<p class="small muted">עדיין לא נקבע קוד.</p>') + '<label class="f">' + (vk ? 'החלפת הקוד' : 'קוד חדש') + ' (4 עד 30 אותיות באנגלית וספרות)</label><div class="row"><input type="text" id="vk_code" class="grow" maxlength="30" autocapitalize="off" autocomplete="off" style="direction:ltr"><button class="btn sm" data-act="viewSet">שמירה</button></div>' + (vk ? '<div class="grid2" style="margin-top:8px"><button class="btn sec" data-act="viewCopy">העתקת קישור ישיר</button><button class="btn danger" data-act="viewDo" data-a="revoke">ביטול הקוד</button></div>' : '<button class="btn sec block" style="margin-top:8px" data-act="viewDo" data-a="create">יצירת קוד אקראי ארוך</button>'), 'users');
   h += card('דירוגים מספריים', '<p class="small muted">' + (hr ? 'מוסתרים: כל שחקן רואה רק את הדירוג של עצמו.' : 'גלויים: כל שחקן רואה את הדירוגים של כולם.') + ' בכתבות ובשיתופים לא מופיעים דירוגים בשום מצב.</p><button class="btn sec block" data-act="privacy" data-v="' + (hr ? 0 : 1) + '">' + (hr ? 'הצגת הדירוגים לכל השחקנים' : 'הסתרת הדירוגים משחקנים אחרים') + '</button>', 'cog');
   var L = U.audit, AL = [[/\/teams$/, 'שמירת הרכבים'], [/\/publication$/, 'פרסום הרכבים'], [/\/news$/, 'כתבה'], [/\/substitute$/, 'החלפת שחקן'], [/\/(stat|result|undo|events.*)$/, 'רישום תוצאות'], [/\/matches$/, 'תוצאות משחקים'], [/\/status$/, 'סיום או פתיחה של ערב'], [/\/rsvp$/, 'אישור הגעה'], [/\/mvp$/, 'הצבעת מצטיין'], [/\/rating$/, 'עדכון דירוג רשמי'], [/\/complete$/, 'השלמת מדדים'], [/\/rekey$/, 'הנפקת קישור'], [/\/photo$/, 'תמונת שחקן'], [/api\/players/, 'פרטי שחקן'], [/api\/ratings/, 'הערכה'], [/api\/settings/, 'הגדרות איזון'], [/api\/restore/, 'שחזור מגיבוי'], [/api\/season/, 'מעבר עונה'], [/api\/evenings/, 'פרטי ערב']];
   return h + card('יומן פעולות', L ? (L.length ? L.map(function (x) { var n = AL.filter(function (q) { return q[0].test(x.path); })[0]; return '<div class="frow"><span>' + (n ? n[1] : esc(x.path)) + '<div class="small muted">' + (x.role === 'admin' ? 'מנהל' : esc(pn(x.pid))) + (x.detail ? ' · ' + esc(auditHe(x.detail)) : '') + '</div></span><span class="small muted">' + fil(x.ts) + '</span></div>'; }).join('') : '<p class="muted">היומן ריק.</p>') : '<button class="btn sec block" data-act="auditLoad">הצגת היומן</button>', 'cal');
@@ -944,7 +944,7 @@ function modalHtml() {
 /* ---------- רינדור ---------- */
 function loginHtml() {
   if (DEMO) { var db = demoDb(); return '<div class="login"><h2>התקפה אחרונה זון: גרסת דמו</h2><p class="muted">נתוני הדמו נשמרים רק במכשיר הזה. בחר כניסה:</p><button class="btn block" style="margin-bottom:10px" data-act="demoLogin" data-k="' + db.adminKey + '">כניסה כמנהל</button><div>' + db.players.map(function (p) { return '<button class="chipbtn" data-act="demoLogin" data-k="' + p.key + '">' + esc(p.name) + '</button>'; }).join('') + '</div></div>'; }
-  return '<div class="login"><h2>התקפה אחרונה זון</h2><p class="muted">' + esc(LOGIN_ERR || 'יש לפתוח את הקישור האישי שנשלח בוואטסאפ.') + '</p></div>';
+  return '<div class="login"><h2>התקפה אחרונה זון</h2><p class="muted">' + esc(LOGIN_ERR || 'יש להקליד את קוד הכניסה, או לפתוח את הקישור האישי שנשלח בוואטסאפ.') + '</p><input type="text" id="lg_code" placeholder="קוד כניסה" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="300" style="direction:ltr;text-align:center;max-width:280px;margin:10px auto;display:block"><button class="btn" data-act="loginCode" style="min-width:160px">כניסה</button></div>';
 }
 function render() {
   if (!S) { $.innerHTML = loginHtml(); return; }
@@ -1072,9 +1072,17 @@ var A = {
       if (r && r.status === 200) { U.rec.evId = D.evId; D.res = null; D.pend = null; render(); }
     });
   },
-  clkToggle: function () { if (CLK.run) { CLK.left = Math.max(0, Math.round((CLK.end - Date.now()) / 1000)); CLK.run = false; } else { if (CLK.left <= 0) CLK.left = CLK.total; CLK.end = Date.now() + CLK.left * 1000; CLK.run = true; } clkSave(); render(); },
-  clkReset: function () { CLK.run = false; CLK.left = CLK.total; clkSave(); render(); },
-  clkLen: function (d) { if (CLK.run) return; CLK.total = Math.max(60, Math.min(3600, CLK.total + 60 * (+d.d))); CLK.left = CLK.total; clkSave(); render(); },
+  clkToggle: function () { if (CLK.run) { CLK.left = Math.max(0, Math.round((CLK.end - Date.now()) / 1000)); CLK.run = false; } else { if (CLK.left <= 0) { CLK.left = CLK.total; CLK.extra = 0; } CLK.end = Date.now() + CLK.left * 1000; CLK.run = true; } clkSave(); render(); },
+  clkReset: function () { CLK.run = false; CLK.left = CLK.total; CLK.extra = 0; clkSave(); render(); },
+  // דקת הארכה: מוסיפה דקה לזמן שנותר. בזמן ריצה השעון ממשיך, בעצירה הוא נשאר עצור, ואחרי שהזמן נגמר הדקה מתחילה לרוץ מיד
+  clkExtra: function () {
+    if ((CLK.extra || 0) >= 10) return;
+    if (CLK.run) { CLK.end += 60000; CLK.left = Math.max(0, Math.round((CLK.end - Date.now()) / 1000)); }
+    else if (CLK.left <= 0) { CLK.left = 60; CLK.end = Date.now() + 60000; CLK.run = true; }
+    else CLK.left += 60;
+    CLK.extra = (CLK.extra || 0) + 1; clkSave(); render();
+  },
+  clkLen: function (d) { if (CLK.run) return; CLK.total = Math.max(60, Math.min(3600, CLK.total + 60 * (+d.d))); CLK.left = CLK.total; CLK.extra = 0; clkSave(); render(); },
   mCur: function (d) { U.rec.cur = +d.i; render(); },
   mGen: function (d) { var ev = evOf(U.rec.evId); if (d.force && !confirm('ליצור מחדש את סדר המשחקים? תוצאות משחקים שנרשמו יימחקו.')) return; mut('POST', '/api/evenings/' + ev.id + '/matches', { op: 'gen', rounds: 1, force: !!d.force }, 'סדר המשחקים נקבע').then(function () { U.rec.cur = 0; render(); }); },
   mScore: function (d) {
@@ -1204,6 +1212,14 @@ var A = {
   },
   copyTxt: function (d) { copy(d.t); }, waTxt: function (d) { wa(d.t); },
   rekey: function (d) { if (!confirm('להנפיק קישור חדש? הקישור הישן יפסיק לעבוד מיד.')) return; mut('POST', '/api/players/' + d.id + '/rekey', {}, 'הונפק קישור חדש. יש לשלוח אותו לשחקן'); },
+  loginCode: function () { // כניסה בהקלדת קוד. מקבל גם קישור מלא שהודבק, ושולף ממנו את המפתח
+    var v = val('lg_code').trim(), m = v.match(/[?&]k=([^&#\s]+)/); if (m) v = m[1];
+    if (!v) { LOGIN_ERR = 'יש להקליד קוד כניסה.'; render(); return; }
+    if (!/^[\x21-\x7e]+$/.test(v)) { LOGIN_ERR = 'הקוד מכיל רק אותיות באנגלית וספרות. יש לבדוק שהמקלדת באנגלית.'; render(); return; }
+    KEY = v; try { localStorage.setItem('fl_key', v); } catch (e) { }
+    load().then(function (r) { if (r.status === 401) { KEY = null; try { localStorage.removeItem('fl_key'); } catch (e) { } } else flush(); });
+  },
+  viewSet: function () { mut('POST', '/api/view-link', { action: 'set', code: val('vk_code') }, 'קוד הכניסה לכולם נשמר'); },
   logout: function () {
     if (PEND.length && !confirm('יש ' + PEND.length + ' פעולות שעדיין לא נשלחו ויאבדו. להמשיך?')) return;
     PEND = []; savePend(); try { localStorage.removeItem('fl_key'); history.replaceState(null, '', location.pathname); } catch (e) { }
@@ -1248,6 +1264,7 @@ document.addEventListener('click', function (e) {
   var el = e.target.closest('[data-act]'); if (!el) return;
   var fn = A[el.dataset.act]; if (fn) fn(el.dataset, e, el);
 });
+document.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.id === 'lg_code') A.loginCode(); else if (e.key === 'Enter' && e.target.id === 'vk_code') A.viewSet(); });
 document.addEventListener('change', function (e) {
   var k = e.target.dataset && e.target.dataset.chg; if (k === 'season') { var sv = e.target.value; U.season = sv === 'all' ? sv : sv ? +sv : null; render(); } else if (k === 'newsEv') { U.news.ev = e.target.value; U.news.edit = null; U.news.ed = {}; U.news.level = null; render(); } else if (k) { U.f[k] = e.target.value; render(); }
   var ph = e.target.dataset && e.target.dataset.photo; if (ph && e.target.files[0]) photoUp(ph, e.target.files[0]);
@@ -1275,8 +1292,7 @@ function photoUp(id, file) { // חיתוך לריבוע והקטנה במכשי�
   if (!DEMO) {
     var m = location.search.match(/[?&]k=([^&]+)/);
     try { if (m) { localStorage.setItem('fl_key', m[1]); } KEY = localStorage.getItem('fl_key'); } catch (e) { KEY = m ? m[1] : null; }
-    if (!KEY) { render(); return; }
-    load().then(flush);
+    if (!KEY) render(); else load().then(flush);
     setInterval(function () {
       if (document.visibilityState !== 'visible' || !S || PEND.length) return;
       call('GET', '/api/state').then(function (r) {
