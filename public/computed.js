@@ -8,7 +8,7 @@
 (function (root, factory) { if (typeof module === 'object' && module.exports) module.exports = factory(); else root.Computed = factory(); })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
   var TARGET = { ability: 40, team: 20, output: 15, chem: 15, trend: 10 }, N0 = 20, MAX_DELTA = 3, MIN_NIGHTS = 3;
-  var W = { general: 0.30, fitness: 0.20, attack: 0.15, defense: 0.15, passing: 0.15, control: 0.05 };
+  var W = { general: 0.25, attack: 0.15, defense: 0.15, fitness: 0.15, passing: 0.10, technique: 0.05, control: 0.05, teamwork: 0.10 };
   var LEVELS = { initial: 'נתונים ראשוניים', growing: 'נתונים מצטברים', solid: 'נתונים מבוססים' };
   function confidence(n) { return n > 0 ? n / (n + N0) : 0; }
   function level(n) { var c = confidence(n); return c < 1 / 3 ? 'initial' : c < 0.6 ? 'growing' : 'solid'; } // 10 ו-30 תצפיות

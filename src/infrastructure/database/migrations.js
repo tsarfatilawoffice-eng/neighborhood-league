@@ -108,4 +108,11 @@ CREATE TABLE audit_log (
 ) STRICT;
 `
   }
+  ,{
+    version: 4, name: 'eight_abilities',
+    // שמונה מדדי יכולת: נוספים טכניקה וקבוצתיות. הדירוגים הקיימים אינם משתנים, והמדדים החדשים נשארים NULL (לא ידוע) עד שהמנהל משלים אותם.
+    // המדד הישן "מסירות ומשחק קבוצתי" נשאר בעמודת passing כנקודת פתיחה זמנית למסירות, ומסומן בליבה כ"מקור משולב קודם".
+    sql: ['official_ratings', 'team_rating_snapshot'].map(t => ['technique', 'teamwork'].map(k =>
+      `ALTER TABLE ${t} ADD COLUMN ${k} INTEGER CHECK (${k} IS NULL OR ${k} BETWEEN 1 AND 10);`).join('\n')).join('\n')
+  }
 ];

@@ -24,7 +24,7 @@ const throws = f => { try { f(); return false; } catch (e) { return true; } };
   ok(sha(jf) === h0, 'קובץ הנתונים המקורי לא שונה ולא נמחק');
   ok(fs.readdirSync(path.join(dir, 'backups')).some(f => /^pre-migration-/.test(f)), 'נוצר גיבוי לפני המיגרציה');
   ok(repo.store.integrity().ok, 'integrity_check ו-foreign_key_check תקינים');
-  ok(repo.store.version() === 3, 'גרסת סכימה 3');
+  ok(repo.store.version() === 4, 'גרסת סכימה 4');
   // הפעלה שנייה לא מייבאת שוב
   const repo2 = openRepo(dir); repo2.load(Core.newDb, Core.ensureSeed); ok(repo2.importReport === null, 'אין ייבוא כפול בהפעלה שנייה');
   // 2. אילוצים
@@ -55,7 +55,7 @@ const throws = f => { try { f(); return false; } catch (e) { return true; } };
   ok(openRepo(dir2).store.isEmpty(), 'אחרי ייבוא כושל SQLite נשאר ריק (עסקה אחת, ללא חצי-נתונים)') ;
 }
 // 6. migrations: גרסה אחת רצה פעם אחת, הפעלה חוזרת ריקה
-{ const s = Store.open(':memory:'); ok(s.migrate().join() === '1,2,3', 'migrations 1,2,3 רצים'); ok(s.migrate().length === 0, 'migrate שנייה אינה עושה דבר'); }
+{ const s = Store.open(':memory:'); ok(s.migrate().join() === '1,2,3,4', 'migrations 1,2,3,4 רצים'); ok(s.migrate().length === 0, 'migrate שנייה אינה עושה דבר'); }
 // 7. אחסון נתונים ריק (התקנה חדשה)
 { const dir = tmp(), repo = openRepo(dir), d = repo.load(Core.newDb, Core.ensureSeed); ok(d.players.length === 16 && counts(d).officialMetrics === 96, 'התקנה חדשה נזרעת ב-16 שחקנים'); }
 console.log(pass + ' עברו, ' + fail + ' נכשלו'); process.exit(fail ? 1 : 0);

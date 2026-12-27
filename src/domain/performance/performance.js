@@ -18,8 +18,8 @@
 (function (root, factory) { if (typeof module === 'object' && module.exports) module.exports = factory(); else root.Performance = factory(); })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
   var VERSION = 1;
-  var MK = ['general', 'attack', 'defense', 'fitness', 'control', 'passing'];
-  var W = { general: 0.30, fitness: 0.20, attack: 0.15, defense: 0.15, passing: 0.15, control: 0.05 }; // אותם משקלים כמו ציון הכוח בהגרלה
+  var MK = ['general', 'attack', 'defense', 'fitness', 'control', 'passing', 'technique', 'teamwork'];
+  var W = { general: 0.25, attack: 0.15, defense: 0.15, fitness: 0.15, passing: 0.10, technique: 0.05, control: 0.05, teamwork: 0.10 }; // אותם משקלים כמו ציון הכוח בהגרלה
   var INSUFFICIENT = 'טרם נאסף מספיק מידע';
   // ספי מדגם. מתחתם לא מוצגת מסקנה, רק הנתונים הגולמיים וגודל המדגם
   var MIN = { nights: 3, games: 9, trendNights: 4, impactNights: 5, formNights: 4, pairNights: 3, pairMedium: 6, pairHigh: 12, chemDrawNights: 4, evalEvenings: 6, drawGames: 12 };

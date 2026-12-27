@@ -14,7 +14,7 @@
     m('random', 'חלוקה אקראית (ממוצע ' + n + ' הגרלות)', rnd);
     var run = function (ctx) { var o = Eng.search(ctx, { rng: rd, flex: 0, timeLimit: 3000 }); return Eng.evaluate(ruler, o.best); }, st = Eng.normalizeSettings(inp.settings);
     var stars = JSON.parse(JSON.stringify(st)); Object.keys(stars.weights).forEach(function (k) { stars.weights[k] = k === 'general' ? 100 : 0; }); stars.metricCap = 0; stars.styles.forEach(function (s) { s.enabled = false; });
-    var flat = {}; inp.ids.forEach(function (id) { var g = inp.ratings[id].general; flat[id] = { general: g, attack: g, defense: g, fitness: g, control: g, passing: g }; });
+    var flat = {}; inp.ids.forEach(function (id) { var g = inp.ratings[id].general; flat[id] = { general: g, attack: g, defense: g, fitness: g, control: g, passing: g, technique: g, teamwork: g }; });
     m('stars', 'לפי כוכבים בלבד', [run(Eng.buildCtx(Object.assign({}, base, { settings: stars, ratings: flat })))]);
     m('abilities', 'לפי כלל היכולות', [run(ruler)]);
     m('full', 'לפי יכולות, ביצועים והתאמה', [run(Eng.buildCtx(inp))]);

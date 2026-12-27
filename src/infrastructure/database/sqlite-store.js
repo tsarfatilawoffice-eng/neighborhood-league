@@ -5,7 +5,7 @@ const { DatabaseSync } = require('node:sqlite');
 const fs = require('fs'), path = require('path');
 const MIGRATIONS = require('./migrations.js');
 // הדירוגים נשמרים בטבלאות כמספר שלם כפול (חצי כוכב = 1), ובזיכרון כמספר הכוכבים
-const M6 = ['general', 'attack', 'defense', 'fitness', 'control', 'passing'];
+const M8 = ['general', 'attack', 'defense', 'fitness', 'control', 'passing', 'technique', 'teamwork']; // שמונה מדדים (סכימה 4). מדד לא ידוע נשמר כ-NULL
 
 function split(obj, known) { const ex = {}; Object.keys(obj).forEach(k => { if (known.indexOf(k) < 0) ex[k] = obj[k]; }); return Object.keys(ex).length ? JSON.stringify(ex) : null; }
 function merge(row, ex) { return ex ? Object.assign(row, JSON.parse(ex)) : row; }
@@ -38,7 +38,7 @@ function open(file) {
     const d = { rev: +meta.rev, seq: +meta.seq, adminKey: meta.adminKey, players: [], official: {}, ratingHistory: [], evenings: [], submissions: [], dismissed: [], created: meta.created };
     const st = db.prepare('SELECT json FROM settings WHERE id=1').get(); if (st) d.settings = JSON.parse(st.json);
     db.prepare('SELECT * FROM players ORDER BY ord').all().forEach(r => { const p = { id: r.id, name: r.name, key: r.key, active: !!r.active, traits: r.traits }; if (r.created != null) p.created = r.created; d.players.push(merge(p, r.extra)); });
-    db.prepare('SELECT * FROM official_ratings').all().forEach(r => { const o = {}; M6.forEach(k => { o[k] = r[k] == null ? null : r[k] / 2; }); d.official[r.pid] = o; });
+    db.prepare('SELECT * FROM official_ratings').all().forEach(r => { const o = {}; M8.forEach(k => { o[k] = r[k] == null ? null : r[k] / 2; }); d.official[r.pid] = o; });
     db.prepare('SELECT * FROM rating_history ORDER BY ord').all().forEach(r => d.ratingHistory.push(merge({ id: r.id, pid: r.pid, ts: r.ts, by: r.author, source: r.source, note: r.note, before: r.before_json == null ? null : JSON.parse(r.before_json), after: JSON.parse(r.after_json) }, r.extra)));
     const ev = {};
     db.prepare('SELECT * FROM evenings ORDER BY ord').all().forEach(r => { const e = { id: r.id, date: r.date, time: r.time, place: r.place, note: r.note, status: r.status, attendance: {}, teams: [], stats: {}, log: [], mvp: {}, created: r.created }; ev[r.id] = merge(e, r.extra); d.evenings.push(ev[r.id]); });
@@ -51,7 +51,7 @@ function open(file) {
     db.prepare('SELECT * FROM mvp_votes').all().forEach(r => { ev[r.evening_id].mvp[r.voter] = r.voted; });
     const rq = db.prepare('SELECT * FROM request_ids ORDER BY evening_id, ord').all(); rq.forEach(r => { (ev[r.evening_id].reqs = ev[r.evening_id].reqs || []).push(r.req_id); });
     db.prepare('SELECT * FROM evening_docs').all().forEach(r => { ev[r.evening_id][r.name] = JSON.parse(r.json); });
-    const snap = db.prepare('SELECT * FROM team_rating_snapshot').all(); snap.forEach(r => { const e = ev[r.evening_id]; e.ratingSnapshot = e.ratingSnapshot || {}; const o = {}; M6.forEach(k => { o[k] = r[k] == null ? null : r[k] / 2; }); e.ratingSnapshot[r.pid] = o; if (r.source !== 'draw') { e.ratingSnapshotSource = e.ratingSnapshotSource || {}; e.ratingSnapshotSource[r.pid] = r.source; } });
+    const snap = db.prepare('SELECT * FROM team_rating_snapshot').all(); snap.forEach(r => { const e = ev[r.evening_id]; e.ratingSnapshot = e.ratingSnapshot || {}; const o = {}; M8.forEach(k => { o[k] = r[k] == null ? null : r[k] / 2; }); e.ratingSnapshot[r.pid] = o; if (r.source !== 'draw') { e.ratingSnapshotSource = e.ratingSnapshotSource || {}; e.ratingSnapshotSource[r.pid] = r.source; } });
     db.prepare('SELECT * FROM submissions ORDER BY id').all().forEach(r => d.submissions.push(merge({ id: r.id, ts: r.ts, date: r.date, evening: r.evening, rater: r.rater, target: r.target, metrics: JSON.parse(r.metrics) }, r.extra)));
     db.prepare('SELECT key FROM dismissed ORDER BY rowid').all().forEach(r => d.dismissed.push(r.key));
     return d;
@@ -66,7 +66,7 @@ function open(file) {
       [['adminKey', d.adminKey], ['rev', d.rev], ['seq', d.seq], ['created', d.created == null ? '' : d.created]].forEach(([k, v]) => ins('INSERT INTO meta(key,value) VALUES (?,?)', k, String(v)));
       if (d.settings) ins('INSERT INTO settings(id,json) VALUES (1,?)', JSON.stringify(d.settings));
       d.players.forEach((p, i) => ins('INSERT INTO players(id,name,active,key,traits,created,ord,extra) VALUES (?,?,?,?,?,?,?,?)', p.id, p.name, p.active ? 1 : 0, p.key, p.traits == null ? null : p.traits, p.created == null ? null : p.created, i, split(p, ['id', 'name', 'active', 'key', 'traits', 'created'])));
-      Object.keys(d.official).forEach(pid => { const o = d.official[pid]; ins('INSERT INTO official_ratings(pid,general,attack,defense,fitness,control,passing) VALUES (?,?,?,?,?,?,?)', pid, ...M6.map(k => (o[k] == null ? null : o[k] * 2))); });
+      Object.keys(d.official).forEach(pid => { const o = d.official[pid]; ins('INSERT INTO official_ratings(pid,general,attack,defense,fitness,control,passing,technique,teamwork) VALUES (?,?,?,?,?,?,?,?,?)', pid, ...M8.map(k => (o[k] == null ? null : o[k] * 2))); });
       d.ratingHistory.forEach((h, i) => ins('INSERT INTO rating_history(id,pid,ts,author,source,note,before_json,after_json,ord,extra) VALUES (?,?,?,?,?,?,?,?,?,?)', h.id, h.pid, h.ts, h.by == null ? null : h.by, h.source == null ? null : h.source, h.note == null ? null : h.note, h.before == null ? null : JSON.stringify(h.before), JSON.stringify(h.after), i, split(h, ['id', 'pid', 'ts', 'by', 'source', 'note', 'before', 'after'])));
       d.evenings.forEach((e, ei) => {
         ins('INSERT INTO evenings(id,date,time,place,note,status,created,ord,extra) VALUES (?,?,?,?,?,?,?,?,?)', e.id, e.date, e.time == null ? null : e.time, e.place == null ? null : e.place, e.note == null ? null : e.note, e.status, e.created == null ? null : e.created, ei,
@@ -78,7 +78,7 @@ function open(file) {
         Object.keys(e.mvp || {}).forEach(v => ins('INSERT INTO mvp_votes(evening_id,voter,voted) VALUES (?,?,?)', e.id, v, e.mvp[v]));
         (e.reqs || []).forEach((r, i) => ins('INSERT OR IGNORE INTO request_ids(evening_id,req_id,ord) VALUES (?,?,?)', e.id, String(r), i));
         ['draw', 'exceptions', 'matches'].forEach(n => { if (e[n] !== undefined) ins('INSERT INTO evening_docs(evening_id,name,json) VALUES (?,?,?)', e.id, n, JSON.stringify(e[n])); });
-        Object.keys(e.ratingSnapshot || {}).forEach(pid => { const o = e.ratingSnapshot[pid], src = (e.ratingSnapshotSource || {})[pid] || 'draw'; ins('INSERT INTO team_rating_snapshot(evening_id,pid,general,attack,defense,fitness,control,passing,source) VALUES (?,?,?,?,?,?,?,?,?)', e.id, pid, ...M6.map(k => (o[k] == null ? null : o[k] * 2)), src); });
+        Object.keys(e.ratingSnapshot || {}).forEach(pid => { const o = e.ratingSnapshot[pid], src = (e.ratingSnapshotSource || {})[pid] || 'draw'; ins('INSERT INTO team_rating_snapshot(evening_id,pid,general,attack,defense,fitness,control,passing,technique,teamwork,source) VALUES (?,?,?,?,?,?,?,?,?,?,?)', e.id, pid, ...M8.map(k => (o[k] == null ? null : o[k] * 2)), src); });
       });
       d.submissions.forEach(s => ins('INSERT INTO submissions(id,ts,date,evening,rater,target,metrics,extra) VALUES (?,?,?,?,?,?,?,?)', s.id, s.ts, s.date == null ? null : s.date, s.evening == null ? null : s.evening, s.rater, s.target, JSON.stringify(s.metrics), split(s, ['id', 'ts', 'date', 'evening', 'rater', 'target', 'metrics'])));
       d.dismissed.forEach(k => ins('INSERT OR IGNORE INTO dismissed(key) VALUES (?)', k));
@@ -99,4 +99,4 @@ function open(file) {
   api.close = () => db.close();
   return api;
 }
-module.exports = { open, M6 };
+module.exports = { open, M8, M6: M8 };

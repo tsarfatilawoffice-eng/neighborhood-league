@@ -73,7 +73,7 @@ async function up() { for (let i = 0; i < 40; i++) { try { const r = await fetch
     const blocked = await api('guess-x', 'GET', '/api/state'); ok(blocked.status === 429 && /ניסיונות/.test(blocked.data.error), 'הניסיון השגוי ה-21: 429 עם הסבר');
     ok((await api('guess-y', 'GET', '/api/audit')).status === 429 && (await api('guess-z', 'POST', '/api/backup-now', {})).status === 429, 'החסימה חלה גם על יומן וגיבוי');
     ok((await api(ADMIN, 'GET', '/api/state')).status === 200 && (await api(pk, 'GET', '/api/state')).status === 200 && (await api('', 'GET', '/api/state')).status === 401, 'מפתח נכון ממשיך לעבוד בזמן החסימה, ובלי מפתח 401 רגיל'); }
-  const hz = (await api('', 'GET', '/healthz')).data; ok(hz.ok && hz.demo === false && hz.schema === 3, 'healthz: demo כבוי וסכימה 3');
+  const hz = (await api('', 'GET', '/healthz')).data; ok(hz.ok && hz.demo === false && hz.schema === 4, 'healthz: demo כבוי וסכימה 4');
   srv.kill(); await sleep(200);
   ok(fs.existsSync(path.join(dir, 'league.sqlite')), 'קובץ המסד קיים'); console.log(pass + ' עברו, ' + fail + ' נכשלו'); process.exit(fail ? 1 : 0);
 })().catch(e => { console.log('שגיאה', e); process.exit(1); });

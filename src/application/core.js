@@ -1,7 +1,9 @@
 /* ליבת המערכת - משותפת לשרת (Node) ולגרסת הדמו (דפדפן). בלי תלויות. */
 (function (root) {
   'use strict';
-  var METRICS = [['general', 'רמה כללית'], ['attack', 'התקפה'], ['defense', 'הגנה'], ['fitness', 'כושר וריצה'], ['control', 'שליטה בכדור'], ['passing', 'מסירות ומשחק קבוצתי']];
+  var METRICS = [['general', 'רמה כללית'], ['attack', 'התקפה'], ['defense', 'הגנה'], ['fitness', 'כושר וריצה'], ['control', 'שליטה בכדור'], ['passing', 'מסירות'], ['technique', 'טכניקה'], ['teamwork', 'קבוצתיות']]; // סדר האחסון: ששת המדדים המקוריים ואחריהם שני החדשים
+  var NEWK = ['technique', 'teamwork']; // נוספו בסכימה 4. עד שהמנהל משלים אותם הם לא ידועים (null)
+  var FALLBACK = { technique: 'control', teamwork: 'passing' }; // אומדן זהיר למדד חסר: המדד הקרוב ביותר שכן דורג, ואחריו הרמה הכללית
   var MKEYS = METRICS.map(function (m) { return m[0]; });
   var COLORS = [
     { name: 'אדומים', hex: '#EF4444', dot: '🔴' }, { name: 'כחולים', hex: '#3B82F6', dot: '🔵' },
@@ -54,8 +56,8 @@
   function Comp() { return dep('./computed.js', 'Computed'); }
   function News() { return dep('./news.js', 'News'); }
   function napi() { return { now: now, nowMs: nowMs, ilToUtc: ilToUtc, lineupKey: lineupKey, computeStats: computeStats, seasonView: seasonView, perfOf: perfOf, tally: tally }; }
-  function snap(o) { var r = {}; ['general', 'attack', 'defense', 'fitness', 'control', 'passing'].forEach(function (k) { r[k] = o && o[k] != null ? o[k] : null; }); return r; }
-  function effOf(o) { var g = o.general, r = {}; ['general', 'attack', 'defense', 'fitness', 'control', 'passing'].forEach(function (k) { r[k] = o[k] == null ? g : o[k]; }); return r; } // מדד לא ידוע מקבל את הרמה הכללית לצורך חישוב
+  function snap(o) { var r = {}; MKEYS.forEach(function (k) { r[k] = o && o[k] != null ? o[k] : null; }); return r; }
+  function effOf(o) { var g = o.general, r = {}; MKEYS.forEach(function (k) { var f = FALLBACK[k]; r[k] = o[k] != null ? o[k] : (f && o[f] != null ? o[f] : g); }); return r; } // מדד לא ידוע מקבל את הרמה הכללית לצורך חישוב
   function effRatings(db) { var R = {}; Object.keys(db.official).forEach(function (id) { R[id] = effOf(db.official[id]); }); return R; }
   function newDb() {
     var db = { rev: 1, seq: 1, adminKey: randKey(14), players: [], official: {}, ratingHistory: [], evenings: [], submissions: [], dismissed: [], created: now(), settings: Eng.defaultSettings() };
@@ -72,7 +74,7 @@
         db.players.push({ id: id, name: s[0], key: randKey(12), active: true, traits: s[7], created: SEED_TS }); changed = true;
       }
       if (!db.official[id]) {
-        var r = { general: s[1], attack: s[2], defense: s[3], fitness: s[4], control: s[5], passing: s[6] };
+        var r = { general: s[1], attack: s[2], defense: s[3], fitness: s[4], control: s[5], passing: s[6], technique: null, teamwork: null };
         db.official[id] = r;
         db.ratingHistory.push({ id: 'h-' + id + '-seed', pid: id, ts: SEED_TS, by: 'מנהל', source: 'דירוג פתיחה מאושר (15.12.2026)', note: '', before: null, after: clone(r) });
         changed = true;
@@ -87,8 +89,26 @@
       });
       db.evenings.push(ev); changed = true;
     }
+    if (upgradeDb(db)) changed = true;
     if (changed) db.rev++;
     return changed;
+  }
+
+  /* סכימה 4, שמונה יכולות. אידמפוטנטי. שום דירוג קיים אינו משתנה ושום דירוג אינו מומצא:
+     טכניקה וקבוצתיות נשארות null עד שהמנהל משלים אותן. המדד הישן "מסירות ומשחק קבוצתי" נשאר כנקודת פתיחה זמנית למסירות,
+     ומסומן ב-settings.legacyPassing כ"מקור משולב קודם" עד שהמנהל מאשר או מעדכן אותו. ההיסטוריה נשארת כפי שהיא. */
+  function upgradeDb(db) {
+    var ch = false; if (!db.settings) { db.settings = Eng.defaultSettings(); ch = true; }
+    var fill = function (o) { if (o) NEWK.forEach(function (k) { if (o[k] === undefined) { o[k] = null; ch = true; } }); };
+    Object.keys(db.official || {}).forEach(function (id) { fill(db.official[id]); });
+    (db.evenings || []).forEach(function (e) { Object.keys(e.ratingSnapshot || {}).forEach(function (id) { fill(e.ratingSnapshot[id]); }); });
+    if (db.settings.abilities !== 8) {
+      var lp = {}; Object.keys(db.official || {}).forEach(function (id) { if (db.official[id].passing != null) lp[id] = 1; });
+      db.settings.legacyPassing = lp; db.settings.abilities = 8;
+      var w = db.settings.weights; if (w && w.technique == null && w.teamwork == null) { db.settings.legacyWeights = w; db.settings.weights = Eng.defaultSettings().weights; } // המשקלים הישנים נשמרים לתיעוד
+      ch = true;
+    }
+    return ch;
   }
 
   function auth(db, key) {
@@ -104,7 +124,7 @@
   function cleanMetrics(m, partial) {
     var o = {};
     MKEYS.forEach(function (k) {
-      if (partial && k !== 'general' && (m == null || m[k] == null || m[k] === '' || m[k] === 0)) { o[k] = null; return; }
+      if ((partial || NEWK.indexOf(k) >= 0) && k !== 'general' && (m == null || m[k] == null || m[k] === '' || m[k] === 0)) { o[k] = null; return; } // 0 או ריק = לא ידוע, ונשמר כ-null. שני המדדים החדשים אינם חובה גם בשאלון
       var v = Number(m && m[k]); if (!okStar(v)) throw E(400, 'דירוג לא תקין: ' + k); o[k] = v;
     });
     return o;
@@ -298,7 +318,7 @@
     teams.forEach(function (t, i) { [5, 4].forEach(function (lv) { var c = t.filter(function (id) { return Eng.levelOf(R[id].general) === lv; }).length; if (c > 1) out.push({ team: i, level: lv, count: c, extra: c - 1 }); }); });
     return out;
   }
-  var DRAW_W = { general: 0.30, fitness: 0.20, attack: 0.15, defense: 0.15, passing: 0.15, control: 0.05 };
+  var DRAW_W = { general: 0.25, attack: 0.15, defense: 0.15, fitness: 0.15, passing: 0.10, technique: 0.05, control: 0.05, teamwork: 0.10 };
   // ציון כוח משוקלל מתוך 100: ממוצע משוקלל של ששת המדדים, כשדירוג 5 = 100
   function teamScore(R, ids) { if (!ids.length) return 0; var t = 0; MKEYS.forEach(function (k) { t += DRAW_W[k] * ids.reduce(function (s, id) { return s + R[id][k]; }, 0) / ids.length; }); return t * 20; }
   // X (אופציונלי, משקל נמוך): perf = ציון ביצועים מצטבר לכל שחקן, traits = מאפיינים לכל שחקן. רק מאזנים בין קבוצות, לא משנים דירוגים
@@ -363,7 +383,7 @@
     var err = [];
     function bad(m) { if (err.length < 8) err.push(m); }
     function isInt(x) { return typeof x === 'number' && Math.floor(x) === x; }
-    function okM(m, part) { return m && typeof m === 'object' && MKEYS.every(function (k) { return (part && k !== 'general' && m[k] === null) || okStar(m[k]); }); }
+    function okM(m, part) { return m && typeof m === 'object' && MKEYS.every(function (k) { return (part && k !== 'general' && m[k] === null) || (NEWK.indexOf(k) >= 0 && m[k] == null) || okStar(m[k]); }); }
     if (!d || typeof d !== 'object') return ['הקובץ אינו אובייקט תקין'];
     if (typeof d.adminKey !== 'string' || d.adminKey.length < 10) bad('מפתח מנהל חסר או קצר');
     if (!isInt(d.rev) || !isInt(d.seq)) bad('מונים חסרים');
@@ -516,7 +536,8 @@
       if (method === 'POST' && path === '/api/privacy') { needAdmin(); db.settings = db.settings || Eng.defaultSettings(); if (body.hideRatings) db.settings.hideRatings = true; else delete db.settings.hideRatings; return done(); }
       if (method === 'GET' && path === '/api/backup') { needAdmin(); return { status: 200, data: db }; }
       if (method === 'POST' && path === '/api/restore') {
-        needAdmin(); var d = body.db, verr = validateDb(d);
+        needAdmin(); var d = body.db; if (d && typeof d === 'object' && d.official && typeof d.official === 'object' && Array.isArray(d.evenings)) upgradeDb(d); // גיבוי ישן של שישה מדדים משודרג לפני הבדיקה, בלי לשנות אף דירוג
+        var verr = validateDb(d);
         if (verr.length) throw E(400, 'קובץ גיבוי לא תקין: ' + verr.join('; '));
         Object.keys(db).forEach(function (k) { delete db[k]; }); Object.assign(db, d); db.rev = (d.rev || 0) + 1;
         return { status: 200, data: { state: publicState(db, who) }, save: true };
@@ -781,7 +802,7 @@
       }
       if (method === 'POST' && path === '/api/settings') { // הגדרות מנוע האיזון: משקלים (סכום 100%), גמישות, העדפות סגנון
         needAdmin(); var ns; try { ns = Eng.normalizeSettings(body); } catch (e) { throw E(400, e.message); }
-        ['perf', 'viewKey', 'hideRatings'].forEach(function (k) { if (db.settings && db.settings[k]) ns[k] = db.settings[k]; }); // פרמטרי מודל התחזית אינם חלק מהגדרות האיזון ונשמרים
+        Object.keys(db.settings || {}).forEach(function (k) { if (!(k in ns)) ns[k] = db.settings[k]; }); // פרמטרי מודל התחזית אינם חלק מהגדרות האיזון ונשמרים
         db.settings = ns; return done();
       }
       if (method === 'POST' && path === '/api/dismiss') { needAdmin(); if (db.dismissed.indexOf(body.key) < 0) db.dismissed.push(String(body.key)); return done(); }

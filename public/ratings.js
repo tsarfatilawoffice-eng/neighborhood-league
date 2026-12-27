@@ -8,7 +8,7 @@
  */
 (function (root, factory) { if (typeof module === 'object' && module.exports) module.exports = factory(); else root.Ratings = factory(); })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  var MKEYS = ['general', 'attack', 'defense', 'fitness', 'control', 'passing'];
+  var MKEYS = ['general', 'attack', 'defense', 'fitness', 'control', 'passing', 'technique', 'teamwork'];
   // משקלי ההמלצה. קבועים ומתועדים, כדי שכל המלצה תהיה ניתנת לשחזור ידני
   var WEIGHTS = { official: 0.45, admin: 0.25, peers: 0.15, self: 0.05, stats: 0.10, team: 0.10 };
   var LABEL = { official: 'דירוג רשמי', admin: 'הערכת מנהל', peers: 'הערכות חברים', self: 'הערכה עצמית', stats: 'ביצועים אישיים', team: 'תוצאות קבוצתיות' };

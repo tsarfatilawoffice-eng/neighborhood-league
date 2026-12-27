@@ -15,8 +15,8 @@ async function up() { for (let i = 0; i < 80; i++) { try { if ((await fetch('htt
   const db0 = require('./scripts/export-json.js').exportDb(dir), ADMIN = db0.adminKey, P = db0.players;
   // --- נתוני פתיחה ---
   let st = (await api(ADMIN, 'GET', '/api/state')).data;
-  eq(st.players.length, 16, '16 שחקנים'); eq(st.players.length * 6, 96, '96 מדדים');
-  eq(Object.values(st.official).reduce((s, r) => s + Object.keys(r).length, 0), 96, '96 מדדי יכולת בפועל');
+  eq(st.players.length, 16, '16 שחקנים'); eq(st.players.length * 8, 128, '128 מדדים (16×8)');
+  eq(Object.values(st.official).reduce((s, r) => s + Object.keys(r).length, 0), 128, '128 מדדי יכולת בפועל'); eq(Object.values(st.official).filter(r => r.technique !== null || r.teamwork !== null).length, 0, 'טכניקה וקבוצתיות אינן מומצאות: לא ידוע עד להשלמת המנהל');
   const ev = st.evenings.find(e => e.id === 'e-20261215');
   eq(Core.participants(ev).length, 15, '15 משתתפים'); eq(ev.teams.length, 3, '3 קבוצות');
   eq(ev.teams.reduce((s, t) => s + t.wins, 0), 11, '11 ניצחונות'); eq(ev.teams.map(t => t.wins).join(','), '4,4,3', 'אדומים4 כחולים4 ירוקים3');

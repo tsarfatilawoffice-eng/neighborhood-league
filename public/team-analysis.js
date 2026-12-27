@@ -2,12 +2,14 @@
 /* TeamAnalysis: ניתוח הרכבים שכבר נקבעו. קריאה בלבד: אינו מציע החלפות ואינו משפיע על השיבוץ. */
 (function (root) {
   'use strict';
-  var AX = [['attack', 'התקפה'], ['defense', 'הגנה'], ['fitness', 'כושר וריצה'], ['control', 'שליטה בכדור'], ['passing', 'מסירות ומשחק קבוצתי']];
+  var AX = [['attack', 'התקפה'], ['defense', 'הגנה'], ['fitness', 'כושר וריצה'], ['control', 'שליטה בכדור'], ['passing', 'מסירות'], ['technique', 'טכניקה'], ['teamwork', 'קבוצתיות']];
   function axLabel(k) { return AX.filter(function (a) { return a[0] === k; })[0][1]; }
+  // תחום נחשב רק כשהוא באמת דורג אצל לפחות חצי משחקני כל קבוצה. מדד שלא דורג אינו הופך לחוזקה או לחולשה
+  function known(R, ids, k) { return ids.filter(function (i) { return R[i] && R[i][k] != null; }).length * 2 >= ids.length; }
   function avg(R, ids, k) { var v = ids.map(function (i) { var r = R[i] || {}; return r[k] == null ? r.general : r[k]; }).filter(function (x) { return x != null; }); return v.length ? v.reduce(function (a, b) { return a + b; }, 0) / v.length : 0; }
   // חוזקות וחולשות של קבוצה ביחס לממוצע שאר הקבוצות. ברמת קבוצה בלבד, בלי מספרים אישיים
   function axes(R, teams, ti) {
-    var d = AX.map(function (a) { var o = teams.filter(function (_, i) { return i !== ti; }); return { k: a[0], v: avg(R, teams[ti], a[0]) - o.reduce(function (s, t) { return s + avg(R, t, a[0]); }, 0) / o.length }; }).sort(function (a, b) { return b.v - a.v; });
+    var d = AX.filter(function (a) { return teams.every(function (t) { return known(R, t, a[0]); }); }).map(function (a) { var o = teams.filter(function (_, i) { return i !== ti; }); return { k: a[0], v: avg(R, teams[ti], a[0]) - o.reduce(function (s, t) { return s + avg(R, t, a[0]); }, 0) / o.length }; }).sort(function (a, b) { return b.v - a.v; });
     return { strong: d.filter(function (x) { return x.v >= 0.2; }).slice(0, 2).map(function (x) { return x.k; }), weak: d.filter(function (x) { return x.v <= -0.2; }).slice(-2).reverse().map(function (x) { return x.k; }) };
   }
   // שילובים לפי מאפיינים ידועים. tr: {pid: רשימת מזהי מאפיינים}
