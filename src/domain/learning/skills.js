@@ -18,7 +18,8 @@
  * רכיב "שערים ובישולים" של הכללי מתבטל ומשקלו עובר ליכולות.
  * שחקן הגנתי (הגנה גבוהה מהתקפה) אינו נפגע בכללי ממיעוט שערים או בישולים.
  *
- * המלצה על סמך שערים או בישולים דורשת גם מובהקות: הקצב רחוק מהאופייני לרמת השחקן ביותר משתי שגיאות תקן (Z_MIN).
+ * קצב השערים והבישולים מחושב בלי הערב הגבוה ביותר של השחקן (מארבעה ערבים), לכל השחקנים באותה דרך, כך שערב חריג אחד אינו קובע.
+ * המלצה על סמך שערים או בישולים דורשת גם מובהקות: הקצב רחוק מהאופייני לרמת השחקן ביותר משתי שגיאות תקן להעלאה (Z_MIN) ומשלוש להורדה (Z_MIN_DOWN), כי הורדה שגויה פוגעת יותר.
  * ריסון: confidence = min( n / (n + 20), ערבים / (ערבים + 3) ), כש-n הוא מספר המשחקים שנמדדו, מוקטן לפי גיוון חברי הקבוצה.
  * המלצה לשינוי: חצי כוכב בכל פעם, רק מ-5 ערבים, רק כשהראיה חוזרת (גם בלי הערב הטוב ביותר וגם בשני חצאי התקופה),
  * ורק אחרי 3 ערבים חדשים מאז השינוי הקודם באותו מדד. המודול רק ממליץ.
@@ -36,7 +37,7 @@
     general: { abilities: 40, team: 20, output: 15, trend: 10, assess: 15 }
   };
   var CLABEL = { goals: 'שערים', assists: 'בישולים', recent: 'התקופה האחרונה', context: 'ערבים בהרכב חלש יותר', assess: 'הערכות מקצועיות', involvement: 'מעורבות בשערי הקבוצה', mates: 'הצלחת חברי הקבוצה', conceded: 'שערי חובה של הקבוצה', clean: 'משחקים בלי ספיגה', actions: 'פעולות הגנה שנמדדו', success: 'הצלחה מול הצפוי', abilities: 'שינוי ביכולות', team: 'תרומה להצלחת הקבוצה', output: 'שערים ובישולים', trend: 'מגמה אחרונה', sharing: 'חלק הבישולים במעורבות בשערים' };
-  var P = { N0: 20, NIGHT0: 3, ATTRIB: 0.5, UNMEASURED_GAMES: 2, MIN_NIGHTS: 3, REC_NIGHTS: 5, STRONG_NIGHTS: 10, REC_GAP: 0.4, Z_MIN: 2, REC_CONF_UP: 0.5, REC_CONF_DOWN: 0.6, REC_NIGHTS_DOWN: 8, ROBUST_GAP: 0.25, NEW_NIGHTS: 3, RECENT: 5, MAX_ENGINE_SHIFT: 0.5, PEER_EVENINGS: 2, PEER_RATERS: 3, TREND_STEP: 0.25 };
+  var P = { N0: 20, NIGHT0: 3, ATTRIB: 0.5, UNMEASURED_GAMES: 2, MIN_NIGHTS: 3, REC_NIGHTS: 5, STRONG_NIGHTS: 10, REC_GAP: 0.4, Z_MIN: 2, Z_MIN_DOWN: 3, REC_CONF_UP: 0.45, REC_CONF_DOWN: 0.6, REC_NIGHTS_DOWN: 8, ROBUST_GAP: 0.25, NEW_NIGHTS: 3, RECENT: 5, MAX_ENGINE_SHIFT: 0.5, PEER_EVENINGS: 2, PEER_RATERS: 3, TREND_STEP: 0.25 };
 
   function clamp(x, a, b) { return Math.max(a, Math.min(b, x)); }
   function r2(x) { return Math.round(x * 100) / 100; }
@@ -100,6 +101,9 @@
   }
   function unit(r) { return r.games != null && r.games > 0 ? r.games : null; }
   // קצב למשחק כשמספר המשחקים נמדד בכל הערבים, אחרת קצב לערב. measured מסמן באיזה סרגל נמדד
+  // ערבי השחקן בלי הערב הגבוה ביותר שלו במדד (מ-4 ערבים). כך ערב חריג אחד אינו קובע, גם לא בתת-קבוצה של ערבים,
+  // וההשוואה הוגנת כי הקצב של כל השחקנים מחושב באותה דרך
+  function trim(rows, f) { if (rows.length < 4) return rows; var top = 0; rows.forEach(function (r, i) { if (f(r) > f(rows[top])) top = i; }); return rows.filter(function (_, i) { return i !== top; }); }
   function rateOf(rows, f, measured) { if (!rows.length) return null; var num = sum(rows.map(f)); return measured ? num / sum(rows.map(unit)) : num / rows.length; }
   function allMeasured(rows) { return rows.length > 0 && rows.every(function (r) { return unit(r) != null; }); }
 
@@ -127,7 +131,7 @@
   function compute(inp) {
     var rec = collect(inp), off = inp.official, ids = inp.players.map(function (p) { return p.id; }).filter(function (id) { return off[id]; }), perf = inp.perf || {};
     var measuredAll = ids.every(function (id) { return !rec[id] || allMeasured(rec[id]); }), unitText = measuredAll ? 'למשחק' : 'לערב';
-    var pool = function (metric, f, pick) { return levelMap(ids.filter(function (id) { return rec[id] && rec[id].length >= P.MIN_NIGHTS && off[id][metric] != null; }).map(function (id) { var rows = pick ? pick(rec[id]) : rec[id]; return { level: off[id][metric], rate: rows.length ? rateOf(rows, f, measuredAll) : null, w: rows.length }; })); };
+    var pool = function (metric, f, pick) { return levelMap(ids.filter(function (id) { return rec[id] && rec[id].length >= P.MIN_NIGHTS && off[id][metric] != null; }).map(function (id) { var rows = trim(rec[id], f); if (pick) rows = pick(rows); return { level: off[id][metric], rate: rows.length ? rateOf(rows, f, measuredAll) : null, w: rows.length }; })); };
     var fG = function (r) { return r.g; }, fA = function (r) { return r.a; }, fGA = function (r) { return r.g + 0.7 * r.a; };
     var mapG = pool('attack', fG), mapA_att = pool('attack', fA), mapA = pool('passing', fA), mapOut = pool('general', fGA);
     var invRows = function (id) { return (rec[id] || []).filter(function (r) { return r.teamGoals > 0; }); }, inv = function (rows) { return rows.length ? avg(rows.map(function (r) { return (r.g + r.a) / r.teamGoals; })) : null; };
@@ -158,7 +162,8 @@
       var aPart = function (k, keepOfficial) { var a = A[k]; if (a) return { value: a.value, why: (a.admin ? 'הערכת מנהל' : '') + (a.admin && a.peerEvenings ? ' ו' : '') + (a.peerEvenings ? 'הערכות חברים מ-' + a.peerEvenings + ' ערבים' : '') }; return keepOfficial && o[k] != null ? { value: o[k], placeholder: true, why: 'אין הערכות, נשמר משקל לדירוג הקיים' } : { value: null }; };
 
       // --- התקפה ---
-      var g = enough ? rateStar(mapG, rows, fG) : { value: null }, as = enough ? rateStar(mapA_att, rows, fA) : { value: null }, rc = rows.slice(-P.RECENT), wk = rows.filter(function (r) { return r.weaker; });
+      var rowsG = trim(rows, fG), rowsA = trim(rows, fA);
+      var g = enough ? rateStar(mapG, rowsG, fG) : { value: null }, as = enough ? rateStar(mapA_att, rowsA, fA) : { value: null }, rc = rowsG.slice(-P.RECENT), wk = rowsG.filter(function (r) { return r.weaker; });
       var attParts = { goals: { value: g.value, raw: g.raw, why: g.value == null ? (enough ? 'אין מספיק שחקנים להשוואה' : 'פחות מ-' + P.MIN_NIGHTS + ' ערבים') : r2(g.raw) + ' שערים ' + unitText + ' ב-' + nights + ' ערבים' },
         assists: { value: as.value, why: as.value == null ? '' : r2(as.raw) + ' בישולים ' + unitText },
         recent: nights >= P.REC_NIGHTS ? Object.assign(rateStar(mapG, rc, fG), { why: P.RECENT + ' הערבים האחרונים' }) : { value: null, why: 'נדרשים ' + P.REC_NIGHTS + ' ערבים' },
@@ -168,7 +173,7 @@
       var gl = rows.map(fG), gm = nights ? sum(gl) / nights : 0, firstH = rows.slice(0, Math.floor(nights / 2)), lastH = rows.slice(Math.floor(nights / 2));
       put('attack', attParts, W.attack, conf, { rate: g.raw == null ? null : r2(g.raw), unit: unitText, facts: nights ? { goals: sum(gl), assists: sum(rows.map(fA)), perNight: r2(gm), perGame: measuredAll ? r2(sum(gl) / sum(rows.map(unit))) : null, scoredShare: r2(gl.filter(function (x) { return x > 0; }).length / nights), spread: r2(Math.sqrt(sum(gl.map(function (x) { return (x - gm) * (x - gm); })) / nights)), trend: nights >= 4 ? r2(rateOf(lastH, fG, measuredAll) - rateOf(firstH, fG, measuredAll)) : null } : null });
       // --- מסירות ---
-      var pa = enough ? rateStar(mapA, rows, fA) : { value: null }, iv = invRows(id);
+      var pa = enough ? rateStar(mapA, rowsA, fA) : { value: null }, iv = invRows(id);
       put('passing', { assists: { value: pa.value, why: pa.value == null ? (enough ? 'אין מספיק שחקנים להשוואה' : 'פחות מ-' + P.MIN_NIGHTS + ' ערבים') : r2(pa.raw) + ' בישולים ' + unitText },
         involvement: mapInv && iv.length >= P.MIN_NIGHTS ? { value: mapInv.at(inv(iv)), why: 'מעורב ב-' + Math.round(100 * inv(iv)) + '% משערי הקבוצה' } : { value: null },
         assess: aPart('passing', true),
@@ -191,7 +196,7 @@
       var defP = isDef(o), sh = [], statsOut = (M.attack.evidence != null && attParts.goals.value != null) || (M.passing.evidence != null && pa.value != null);
       MK.slice(1).forEach(function (k) { if (M[k].official == null) return; var s = M[k].shift; if (defP && (k === 'attack' || k === 'passing') && s < 0) s = 0; sh.push(s); });
       var anyShift = sh.some(function (s) { return Math.abs(s) > 0.005; }), wG = Object.assign({}, W.general); if (statsOut) { wG.abilities += wG.output; wG.output = 0; }
-      var oc = !statsOut && !defP && enough ? rateStar(mapOut, rows, fGA) : { value: null }, tr = pf.trend && pf.trend.status === 'ok' ? pf.trend.value : null;
+      var oc = !statsOut && !defP && enough ? rateStar(mapOut, trim(rows, fGA), fGA) : { value: null }, tr = pf.trend && pf.trend.status === 'ok' ? pf.trend.value : null;
       // השינויים ביכולות כבר מרוסנים, ולכן מומרים כאן לראיה גולמית כדי שהריסון לא יופעל פעמיים
       put('general', { abilities: anyShift && conf > 0 ? { value: clamp(o.general + avg(sh) / conf, 0.5, 5), why: 'ממוצע השינוי ביכולות שדורגו' + (defP ? '. שחקן הגנתי: מיעוט שערים אינו מוריד' : '') } : { value: null, why: 'אין שינוי ביכולות' },
         team: impact != null ? { value: clamp(o.general + impact / 20, 0.5, 5), why: 'השפעה משוערת ' + (impact > 0 ? '+' : '') + impact + ' נקודות מעבר לצפוי לפי ההרכבים' } : { value: null, why: 'אין מספיק ערבים להערכת השפעה' },
@@ -213,11 +218,11 @@
         if (k === 'attack' || k === 'passing') { // לא ערב חריג אחד: גם בלי הערב הקיצוני, וגם בכל אחד משני חצאי התקופה
           var f = k === 'attack' ? fG : fA, map = k === 'attack' ? mapG : mapA, own = k === 'attack' ? attParts.goals.value : pa.value;
           if (own != null && map) {
-            var sorted = rows.slice().sort(function (a, b) { return (f(b) - f(a)) * dir; }), rest = sorted.slice(1), h1 = rows.slice(0, Math.floor(nights / 2)), h2 = rows.slice(Math.floor(nights / 2));
+            var tr = trim(rows, f), nT = tr.length, sorted = tr.slice().sort(function (a, b) { return (f(b) - f(a)) * dir; }), rest = sorted.slice(1), h1 = tr.slice(0, Math.floor(nT / 2)), h2 = tr.slice(Math.floor(nT / 2));
             var chk = [rest, h1, h2].map(function (s) { return s.length ? map.at(rateOf(s, f, measuredAll)) : null; });
             // מובהקות: הקצב של השחקן רחוק מהקצב האופייני לרמתו ביותר משתי שגיאות תקן. מגן מפני המלצה שמקורה ברעש
-            var xs = rows.map(function (r) { return f(r) / (measuredAll ? unit(r) : 1); }), mx = avg(xs), se = Math.max(0.05, Math.sqrt(sum(xs.map(function (x) { return (x - mx) * (x - mx); })) / Math.max(1, nights - 1)) / Math.sqrt(nights)), z = (mx - map.expect(m.official)) / se * dir;
-            robust = z >= P.Z_MIN && chk.every(function (v) { return v != null && (v - m.official) * dir >= P.ROBUST_GAP; });
+            var xs = tr.map(function (r) { return f(r) / (measuredAll ? unit(r) : 1); }), mx = avg(xs), se = Math.max(0.05, Math.sqrt(sum(xs.map(function (x) { return (x - mx) * (x - mx); })) / Math.max(1, nT - 1)) / Math.sqrt(nT)), z = (mx - map.expect(m.official)) / se * dir;
+            robust = z >= (dir > 0 ? P.Z_MIN : P.Z_MIN_DOWN) && chk.every(function (v) { return v != null && (v - m.official) * dir >= P.ROBUST_GAP; });
             if (robust) why.push((dir > 0 ? 'שיפור' : 'ירידה') + ' עקבי' + (dir > 0 ? '' : 'ת') + ' ב' + (k === 'attack' ? 'ממוצע השערים ' : 'ממוצע הבישולים ') + unitText + ' לאורך ' + nights + ' ערבים, ביחס לשחקנים באותה רמת דירוג');
           }
         }
