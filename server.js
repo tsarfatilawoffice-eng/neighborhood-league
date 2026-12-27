@@ -70,5 +70,7 @@ setInterval(() => { try { if (Core.tick(db)) save(); } catch (e) { console.error
 SRV.keepAliveTimeout = 65000; SRV.headersTimeout = 70000;
 SRV.listen(PORT, () => {
   console.log('http://localhost:' + PORT);
-  console.log('קישור מנהל: http://localhost:' + PORT + '/?k=' + db.adminKey);
+  // המפתח אינו נכתב ללוג כשהוא מוגדר במשתנה סביבה (ייצור). רק בהרצה מקומית בלי ADMIN_KEY, שבה המפתח נוצר אקראית ואין דרך אחרת לדעת אותו.
+  if (process.env.ADMIN_KEY) console.log('מפתח המנהל מוגדר במשתנה ADMIN_KEY ואינו מודפס');
+  else console.log('קישור מנהל: http://localhost:' + PORT + '/?k=' + db.adminKey);
 });

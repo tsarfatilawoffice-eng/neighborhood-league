@@ -29,7 +29,7 @@
 ```
 cd football-league
 npm test                 # בונה public/ מתוך src/ ומריץ את כל הבדיקות
-npm start                # שרת מקומי; מדפיס קישור מנהל
+npm start                # שרת מקומי; מדפיס קישור מנהל רק כשלא הוגדר ADMIN_KEY
 scripts/run-e2e.sh       # בדיקות טלפון (דורש Playwright ו-Python)
 ```
 משתני סביבה: `PORT`, `DATA_DIR` (חייב כונן קבוע בפריסה), `ADMIN_KEY` (ארוך). Node 22.13+ (SQLite מובנה, `ExperimentalWarning` תקין). HTTPS מהמארח.
