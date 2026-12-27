@@ -84,4 +84,13 @@ const mkCall = (db, repo) => (key, m, u, b) => { const r = Core.handle(db, m, u,
   ok(ev.learnedSnapshot[STAR].attack === 3.5, 'ערב שכבר הוגרל שומר את הערכים ששימשו אותו');
   ok(call(db.players[0].key, 'POST', '/api/learning/settings', { learnedDraw: true }).status === 403, 'שחקן אינו משנה הגדרות למידה'); }
 
+// --- השוואת שיטות החלוקה כוללת את הדירוג הנלמד (סעיף 46) ---
+{ const Cmp = pub('compare'), db = mkDb({ nights: 10, seed: 6, trueAttack: { [STAR]: 4.5, s03: 2.5 } }), st = Core.handle(db, 'GET', '/api/state', db.adminKey, {}).data, ids = db.players.map(p => p.id), tr = {}; ids.forEach(i => { tr[i] = ''; });
+  const rows = Cmp.methods({ ids, k: 3, ratings: st.official, traits: tr, settings: st.settings, adj: null, chem: null, prevTeams: [], samples: 60, seed: 6, learned: st.learning.draw }), by = {}; rows.forEach(r => { by[r.id] = r; });
+  ok(by.random && by.learned && by.learnedChem && rows.length >= 5, 'ההשוואה כוללת אקראי, כוכבים, המנוע הקודם, נלמד ונלמד עם התאמה');
+  ok(rows.every(r => typeof r.learnedGap === 'number' && r.trueGap === null), 'לכל שיטה מוצג גם הפער לפי הסרגל הנלמד, ואין "פער אמיתי" בלי נתוני אמת');
+  ok(by.learned.learnedGap <= by.random.learnedGap && by.learned.violations === 0 && by.learnedChem.violations === 0, 'החלוקה הנלמדת מאוזנת מאקראית לפי הסרגל הנלמד ואינה מפרה את מגבלות הכוכבים');
+  const plain = Cmp.methods({ ids, k: 3, ratings: st.official, traits: tr, settings: st.settings, adj: null, chem: null, prevTeams: [], samples: 60, seed: 6 });
+  ok(!plain.some(r => r.id === 'learned') && plain.every(r => r.learnedGap === null), 'בלי דירוג נלמד ההשוואה נשארת כפי שהייתה'); }
+
 console.log(pass + ' עברו, ' + fail + ' נכשלו'); process.exit(fail ? 1 : 0);

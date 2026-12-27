@@ -26,7 +26,7 @@
  */
 (function (root, factory) { if (typeof module === 'object' && module.exports) module.exports = factory(); else root.Skills = factory(); })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  var VERSION = 2, MK = ['general', 'attack', 'defense', 'fitness', 'control', 'passing', 'technique', 'teamwork']; // 2: שמונה מדדים
+  var VERSION = 3, MK = ['general', 'attack', 'defense', 'fitness', 'control', 'passing', 'technique', 'teamwork']; // 2: שמונה מדדים
   var LABEL = { general: 'רמה כללית', attack: 'התקפה', defense: 'הגנה', fitness: 'כושר וריצה', control: 'שליטה בכדור', passing: 'מסירות', technique: 'טכניקה', teamwork: 'קבוצתיות' };
   var FALLBACK = { technique: 'control', teamwork: 'passing' }, ASSESS_ONLY = ['fitness', 'control', 'technique'];
   var W = {
@@ -54,15 +54,44 @@
      כשהקצב אינו מבחין בין הרמות (ההפרש בין הרמה הנמוכה לגבוהה קטן מסטיית תקן אחת, או מתאם נמוך מ-0.5 בין הרמה לקצב) אין מיפוי, כי אז המספר אינו ראיה ליכולת.
      כשכל השחקנים באותה רמה: מרחק מהממוצע ביחידות סטיית תקן, 0.75 כוכב לכל סטיית תקן. בלי מספיק שחקנים: אין מיפוי.
      expect(level) מחזיר את הקצב האופייני לרמה, לבדיקת מובהקות. */
+  function solve3(A, b) { // פתרון מערכת 3 על 3 בחילוץ גאוס. מחזיר null כשהמערכת מנוונת
+    var M = A.map(function (r, i) { return r.concat([b[i]]); });
+    for (var c = 0; c < 3; c++) { var pv = c; for (var r = c + 1; r < 3; r++) if (Math.abs(M[r][c]) > Math.abs(M[pv][c])) pv = r; if (Math.abs(M[pv][c]) < 1e-12) return null; var t = M[c]; M[c] = M[pv]; M[pv] = t;
+      for (var r2 = 0; r2 < 3; r2++) if (r2 !== c) { var f = M[r2][c] / M[c][c]; for (var k = c; k < 4; k++) M[r2][k] -= f * M[c][k]; } }
+    return [M[0][3] / M[0][0], M[1][3] / M[1][1], M[2][3] / M[2][2]];
+  }
   function levelMap(rows) { // rows: [{ level, rate, w }]
     rows = rows.filter(function (r) { return r.level != null && r.rate != null && r.w > 0; });
     if (rows.length < 4) return null;
     var tw = sum(rows.map(function (r) { return r.w; })), mean = sum(rows.map(function (r) { return r.rate * r.w; })) / tw, sd = Math.sqrt(sum(rows.map(function (r) { return r.w * (r.rate - mean) * (r.rate - mean); })) / tw), mLevel = sum(rows.map(function (r) { return r.level * r.w; })) / tw;
     if (!(sd > 1e-9)) return null;
-    var by = {}; rows.forEach(function (r) { var o = by[r.level] || (by[r.level] = { level: r.level, s: 0, w: 0 }); o.s += r.rate * r.w; o.w += r.w; });
-    var pts = Object.keys(by).map(function (k) { var o = by[k]; return { level: o.level, rate: o.s / o.w, w: o.w }; }).sort(function (a, b) { return a.level - b.level; }), nLevels = pts.length;
-    for (var i = 0; i < pts.length - 1;) { // איחוד רמות שסדרן הפוך
-      if (pts[i].rate > pts[i + 1].rate) { var a = pts[i], b = pts[i + 1]; pts.splice(i, 2, { level: (a.level * a.w + b.level * b.w) / (a.w + b.w), rate: (a.rate * a.w + b.rate * b.w) / (a.w + b.w), w: a.w + b.w }); if (i > 0) i--; } else i++;
+    var nLevels = 0, iso = function (wOf) { // ממוצע לכל רמה, ואיחוד רמות שסדרן הפוך
+      var by = {}; rows.forEach(function (r, ri) { var w = wOf(r, ri), o = by[r.level] || (by[r.level] = { level: r.level, s: 0, w: 0 }); o.s += r.rate * w; o.w += w; });
+      var q = Object.keys(by).map(function (k) { var o = by[k]; return { level: o.level, rate: o.s / o.w, w: o.w }; }).sort(function (a, b) { return a.level - b.level; }); nLevels = q.length;
+      for (var i = 0; i < q.length - 1;) { if (q[i].rate > q[i + 1].rate) { var a = q[i], b = q[i + 1]; q.splice(i, 2, { level: (a.level * a.w + b.level * b.w) / (a.w + b.w), rate: (a.rate * a.w + b.rate * b.w) / (a.w + b.w), w: a.w + b.w }); if (i > 0) i--; } else i++; }
+      return q;
+    }, expOn = function (q, lv) { if (lv <= q[0].level) return q[0].rate; for (var j = 0; j < q.length - 1; j++) if (lv <= q[j + 1].level) return q[j].rate + (q[j + 1].rate - q[j].rate) * (lv - q[j].level) / (q[j + 1].level - q[j].level); return q[q.length - 1].rate; };
+    var pts = iso(function (r) { return r.w; }), gw = rows.map(function () { return 1; });
+    // זיהוי חריגים בראייה של כל הליגה: התאמה חסינה של עקומה חלקה לכל השחקנים. ברמה של שני שחקנים אי אפשר לדעת מהרמה עצמה מי מהם החריג,
+    // אבל מול כלל הרמות אפשר. המשקלים משמשים רק להפחתת השפעת החריגים על הרף; הרף עצמו נשאר ממוצעי רמות מונוטוניים, בלי הנחת צורה.
+    if (nLevels >= 4 && rows.length >= 8) {
+      for (var gi = 0; gi < 6; gi++) {
+        var A = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], Bv = [0, 0, 0]; rows.forEach(function (r, ri) { var w = r.w * gw[ri], x = [1, r.level, r.level * r.level]; for (var a = 0; a < 3; a++) { Bv[a] += w * x[a] * r.rate; for (var b = 0; b < 3; b++) A[a][b] += w * x[a] * x[b]; } });
+        var co = solve3(A, Bv); if (!co) break;
+        var rs = rows.map(function (r) { return r.rate - (co[0] + co[1] * r.level + co[2] * r.level * r.level); }), ar = rs.map(Math.abs).sort(function (a, b) { return a - b; }), sg = Math.max(1.4826 * ar[Math.floor(ar.length / 2)], 0.4 * sd);
+        gw = rs.map(function (e) { return Math.abs(e) > 2.5 * sg ? 0.02 : 1; }); // חיתוך חד ולא הדרגתי: הפחתה הדרגתית הטתה את הרף כלפי מטה בגלל הזנב הימני של קצב השערים (נמדד)
+      }
+      pts = iso(function (r, ri) { return r.w * gw[ri]; });
+    }
+    if (nLevels > 1) { // נקודת פתיחה חסינה: המרחק מחציון הרמה (ברמה של שלושה ומעלה), ולא מהממוצע שהחריג עצמו מושך
+      var lv = {}; rows.forEach(function (r) { (lv[r.level] = lv[r.level] || []).push(r.rate); }); Object.keys(lv).forEach(function (k) { lv[k].sort(function (a, b) { return a - b; }); });
+      var medOf = function (k) { var a = lv[k], n = a.length; return n % 2 ? a[(n - 1) / 2] : (a[n / 2 - 1] + a[n / 2]) / 2; };
+      if (!(nLevels >= 4 && rows.length >= 8)) pts = iso(function (r) { var a = lv[r.level]; if (a.length < 3) return r.w; var d = Math.abs(r.rate - medOf(r.level)); return r.w * (d <= 0.5 * sd ? 1 : 0.5 * sd / d); });
+    }
+    // התאמה חסינה (Huber): שחקן שהקצב שלו רחוק מאוד מבני רמתו מקבל משקל מופחת בקביעת הרף, כדי ששיפור של שחקן אחד לא ייראה כירידה של חבריו לרמה
+    for (var it = 0; it < 5 && nLevels > 1; it++) {
+      var res = rows.map(function (r) { return r.rate - expOn(pts, r.level); }), ab = res.map(Math.abs).sort(function (a, b) { return a - b; }), sc = Math.max(1.4826 * ab[Math.floor(ab.length / 2)], 0.15 * sd);
+      pts = iso(function (r, ri) { var z = Math.abs(res[ri]) / sc; return r.w * gw[ri] * (z <= 1.5 ? 1 : 1.5 / z); });
     }
     if (nLevels === 1) return { kind: 'spread', n: rows.length, at: function (v) { return clamp(mLevel + 0.75 * (v - mean) / sd, 0.5, 5); }, expect: function () { return mean; } };
     var f = pts[0], l = pts[pts.length - 1];
@@ -141,7 +170,7 @@
     var mapConc = levelMap(dRows.map(function (id) { var c = conc(rec[id]); return { level: off[id].defense, rate: c.rate, w: c.n }; })), mapClean = levelMap(dRows.map(function (id) { var c = conc(rec[id]); return { level: off[id].defense, rate: c.clean, w: c.n }; }));
     var actRows = function (id) { return (rec[id] || []).filter(function (r) { return r.act != null; }); };
     var mapAct = levelMap(ids.filter(function (id) { return rec[id] && off[id].defense != null && actRows(id).length >= P.MIN_NIGHTS; }).map(function (id) { return { level: off[id].defense, rate: avg(actRows(id).map(function (r) { return r.act; })), w: actRows(id).length }; }));
-    var lastChange = function (pid, k) { var t = null; (inp.ratingHistory || []).forEach(function (h) { if (h.pid === pid && h.before && h.after && h.before[k] !== h.after[k] && (!t || h.ts > t)) t = h.ts; }); return t; };
+    var lastChange = function (pid, k) { var t = null; (inp.ratingHistory || []).forEach(function (h) { if (h.pid === pid && h.before && h.after && h.before[k] !== h.after[k] && (!t || h.ts > t.ts)) t = h; }); return t; };
     var out = {}, recs = [];
 
     ids.forEach(function (id) {
@@ -212,7 +241,7 @@
         var field = ASSESS_ONLY.indexOf(k) < 0, dir = m.shift > 0 ? 1 : -1, to = m.official + 0.5 * dir;
         if (Math.abs(m.shift) < P.REC_GAP || to < 0.5 || to > 5) return;
         if (field && (nights < (dir > 0 ? P.REC_NIGHTS : P.REC_NIGHTS_DOWN) || m.confidence < (dir > 0 ? P.REC_CONF_UP : P.REC_CONF_DOWN))) return;
-        var lc = lastChange(id, k), fresh = lc ? rows.filter(function (r) { return r.date > lc.slice(0, 10); }).length : nights;
+        var lc = lastChange(id, k), fresh = !lc ? nights : (lc.learning && lc.learning.metric === k && lc.learning.nights != null) ? Math.max(0, nights - lc.learning.nights) : rows.filter(function (r) { return r.date > lc.ts.slice(0, 10); }).length; // אחרי אישור המלצה סופרים ערבים חדשים לפי מספר הערבים שנמדדו בעת האישור ולא לפי תאריך, כדי שערב שהוזן באיחור לא ייחשב פעמיים
         if (field && lc && fresh < P.NEW_NIGHTS) return; // אותן ראיות אינן מצדיקות העלאה נוספת
         var robust = true, why = [];
         if (k === 'attack' || k === 'passing') { // לא ערב חריג אחד: גם בלי הערב הקיצוני, וגם בכל אחד משני חצאי התקופה
@@ -235,7 +264,12 @@
       });
     });
     recs.sort(function (a, b) { return b.confidence * Math.abs(b.computed - b.current) - a.confidence * Math.abs(a.computed - a.current); });
-    return { version: VERSION, players: out, recommendations: recs, unit: unitText, measuredGames: measuredAll, params: P, weights: W };
+    // המלצת הורדה ממתינה כשלשחקן אחר באותה רמה ובאותו מדד יש המלצת העלאה: ייתכן שהוא זה שמושך את רף הרמה כלפי מעלה, ולא שהשחקן עצמו ירד.
+    // קודם מכריעים בהעלאה. אחרי שהדירוג של החבר משתנה, או שההמלצה שלו נדחית, הרף מחושב מחדש וההורדה חוזרת רק אם היא עדיין מוצדקת.
+    // הכלל חד־כיווני בכוונה: הורדה שגויה פוגעת יותר מהעלאה שגויה, וחסימה הדדית הייתה משתיקה גם המלצות נכונות (נמדד).
+    var held = [];
+    recs = recs.filter(function (r) { if (r.direction > 0) return true; var peer = recs.filter(function (q) { return q.metric === r.metric && q.direction > 0 && q.current === r.current && q.pid !== r.pid; })[0]; if (!peer) return true; held.push({ pid: r.pid, metric: r.metric, label: r.label, current: r.current, direction: r.direction, waitingFor: peer.pid }); return false; });
+    return { version: VERSION, players: out, recommendations: recs, held: held, unit: unitText, measuredGames: measuredAll, params: P, weights: W };
   }
 
   /* הדירוג שמנוע ההגרלה משתמש בו: הדירוג המחושב, חסום לחצי כוכב מהרשמי. מדד לא ידוע מקבל את הרמה הכללית (כמו קודם).

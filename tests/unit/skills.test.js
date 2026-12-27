@@ -93,4 +93,25 @@ const STAR = 's08'; // שחקן סינתטי בהתקפה 3 שבפועל מבק�
   ok(e.attack > 3 && e.attack <= 3.5 + 1e-9, 'הדירוג שמשמש את האיזון חסום לחצי כוכב מהרשמי'); ok(e.technique === e.general && e.control === e.general && E._estimated[STAR].includes('technique'), 'מדד חסר מקבל אומדן זהיר ומסומן, לא אפס');
   ok(S.effective(L.official, null)[STAR].attack === 3, 'בלי למידה: הדירוג הרשמי כפי שהוא'); }
 
+// --- שחקן שהשתפר אינו גורר הורדה של חבריו לרמה, והרף עמיד לחריגים ---
+{ let peerDown = 0, found = 0, heldN = 0, heldOk = true; const N = 30;
+  for (let seed = 1; seed <= N; seed++) { const L = league({ nights: 8, seed, trueAttack: { [STAR]: 4.5 } }), R = run(L), lvl = L.official[STAR].attack;
+    if (rec(R, STAR, 'attack') && rec(R, STAR, 'attack').direction === 1) found++;
+    peerDown += R.recommendations.filter(x => x.metric === 'attack' && x.direction < 0 && x.pid !== STAR && x.current === lvl).length;
+    R.held.forEach(h => { heldN++; if (!(h.direction < 0 && rec(R, h.waitingFor, h.metric) && rec(R, h.waitingFor, h.metric).direction === 1 && !rec(R, h.pid, h.metric))) heldOk = false; }); }
+  ok(found >= 26, 'שחקן שהשתפר מזוהה ברוב הליגות (' + found + '/' + N + ')');
+  ok(peerDown === 0, 'חבריו לרמה של שחקן שהשתפר אינם מקבלים המלצת הורדה (' + peerDown + ')');
+  ok(heldOk, 'המלצה ממתינה היא תמיד הורדה, מפנה לשחקן שיש לו המלצת העלאה באותו מדד, ואינה מופיעה ברשימת ההמלצות (' + heldN + ' ממתינות)'); }
+{ let found = 0, peerUp = 0; const N = 30, OV = { s03: 2.5, s06: 2 };
+  for (let seed = 1; seed <= N; seed++) { const L = league({ nights: 10, seed, trueAttack: OV }), R = run(L), lv = Object.keys(OV).map(i => L.official[i].attack);
+    Object.keys(OV).forEach(i => { const q = rec(R, i, 'attack'); if (q && q.direction === -1) found++; });
+    peerUp += R.recommendations.filter(x => x.metric === 'attack' && x.direction > 0 && !OV[x.pid] && lv.includes(x.current) && L.truth[x.pid] === x.current).length; }
+  ok(found >= 40, 'שני שחקנים שדורגו גבוה מדי מזוהים ברוב המקרים (' + found + '/' + 2 * N + ')');
+  ok(peerUp <= 4, 'חבריהם לרמה כמעט ואינם מקבלים המלצת העלאה שגויה (' + peerUp + ')'); }
+{ const base = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5].map(l => ({ level: l, rate: l * 0.1, w: 8 })), mp = S.levelMap(base.concat([{ level: 3, rate: 0.9, w: 8 }]));
+  ok(mp && Math.abs(mp.expect(3) - 0.3) < 0.03, 'שחקן חריג אחד אינו מזיז את הקצב הצפוי של הרמה שלו (' + (mp && mp.expect(3).toFixed(3)) + ')'); }
+{ const L = league({ nights: 8, seed: 3, trueAttack: { [STAR]: 5 } }), R = run(L), q = rec(R, STAR, 'attack'), o2 = JSON.parse(JSON.stringify(L.official)); o2[STAR].attack = 3.5;
+  const h = [{ pid: STAR, ts: '2020-01-01T00:00:00.000Z', before: L.official[STAR], after: o2[STAR], learning: { metric: 'attack', nights: q && q.nights } }];
+  ok(q && !rec(S.compute({ players: L.players, official: o2, evenings: L.evenings, submissions: [], ratingHistory: h, dismissed: [] }), STAR, 'attack'), 'אחרי אישור המלצה אין המלצה נוספת בלי ערבים חדשים, גם כשתאריכי הערבים מאוחרים ממועד האישור'); }
+
 console.log(pass + ' עברו, ' + fail + ' נכשלו'); process.exit(fail ? 1 : 0);
