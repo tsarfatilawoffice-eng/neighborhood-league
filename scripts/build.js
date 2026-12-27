@@ -8,6 +8,7 @@ const MAP = [
   ['src/domain/ratings/ratings.js', 'public/ratings.js'],
   ['src/domain/performance/performance.js', 'public/performance.js'],
   ['src/domain/ratings/computed.js', 'public/computed.js'],
+  ['src/domain/learning/skills.js', 'public/skills.js'],
   ['src/domain/team-draw/compare.js', 'public/compare.js'],
   ['src/domain/commentary/personality.js', 'public/personality.js'],
   ['src/domain/commentary/templates.js', 'public/templates.js'],

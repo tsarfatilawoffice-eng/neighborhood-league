@@ -54,6 +54,7 @@
   var root0 = typeof window !== 'undefined' ? window : {};
   function Pers() { return dep('./personality.js', 'Personality'); }
   function Comp() { return dep('./computed.js', 'Computed'); }
+  function Skl() { return dep('./skills.js', 'Skills'); }
   function News() { return dep('./news.js', 'News'); }
   function napi() { return { now: now, nowMs: nowMs, ilToUtc: ilToUtc, lineupKey: lineupKey, computeStats: computeStats, seasonView: seasonView, perfOf: perfOf, tally: tally }; }
   function snap(o) { var r = {}; MKEYS.forEach(function (k) { r[k] = o && o[k] != null ? o[k] : null; }); return r; }
@@ -307,6 +308,55 @@
     return Perf.predict(teams, ctx);
   }
 
+  /* ---------- למידת יכולות (src/domain/learning/skills.js): דירוג מחושב לכל מדד, לצד הדירוג הרשמי ---------- */
+  var learnCache = { db: null, rev: -1, v: null };
+  function learnOf(db) { // מחושב מחדש אחרי כל שינוי בנתונים (גם תיקון היסטורי), ופעם אחת בלבד לכל גרסה
+    if (learnCache.db !== db || learnCache.rev !== db.rev) learnCache = { db: db, rev: db.rev, v: Skl().compute({ players: db.players, official: db.official, evenings: db.evenings, submissions: db.submissions, ratingHistory: db.ratingHistory, perf: perfOf(db).players, dismissed: db.dismissed }) };
+    return learnCache.v;
+  }
+  function learnOn(db) { return !(db.settings && db.settings.learnedDraw === false); }
+  // הדירוגים שמנוע האיזון משתמש בהם: הדירוג המחושב, חסום לחצי כוכב מהרשמי. מדד שלא דורג מקבל אומדן זהיר. מגבלות הכוכבים תמיד לפי הרשמי
+  function drawRatings(db) {
+    var base = effRatings(db); if (!learnOn(db)) return base;
+    var L = learnOf(db).players, cap = Skl().P.MAX_ENGINE_SHIFT, R = {};
+    Object.keys(base).forEach(function (id) {
+      var o = db.official[id], e = {}, m = L[id] && L[id].metrics;
+      MKEYS.forEach(function (k) { var c = m && m[k] && o[k] != null ? m[k].computed : null; e[k] = c == null ? null : Math.max(o[k] - cap, Math.min(o[k] + cap, c)); });
+      MKEYS.forEach(function (k) { if (e[k] == null) { var f = FALLBACK[k]; e[k] = f && e[f] != null ? e[f] : e.general; } });
+      R[id] = e;
+    });
+    return R;
+  }
+  // אילו מדדים חסרים לכל שחקן, ומי עדיין נושא את המדד המשולב הישן כמסירות. בסיס למסך השלמת הדירוגים
+  function missingRatings(db) {
+    var lp = (db.settings && db.settings.legacyPassing) || {};
+    return db.players.filter(function (p) { return p.active && db.official[p.id]; }).map(function (p) { var o = db.official[p.id]; return { pid: p.id, missing: MKEYS.filter(function (k) { return o[k] == null; }), legacyPassing: !!lp[p.id], temp: !!p.temp }; }).filter(function (x) { return x.missing.length || x.legacyPassing || x.temp; });
+  }
+  function learningAdmin(db) {
+    var L = learnOf(db), est = {}; db.players.forEach(function (p) { var o = db.official[p.id]; if (o) { var e = MKEYS.filter(function (k) { return o[k] == null; }); if (e.length) est[p.id] = e; } });
+    return { version: L.version, on: learnOn(db), unit: L.unit, measuredGames: L.measuredGames, players: L.players, recommendations: L.recommendations, missing: missingRatings(db), estimated: est, params: L.params, weights: L.weights, maxShift: Skl().P.MAX_ENGINE_SHIFT };
+  }
+  // אישור או דחייה של המלצות. הדירוג הרשמי משתנה רק כאן, בחצי כוכב, ורק להמלצה שעדיין בתוקף לפי הנתונים העדכניים
+  function decideLearning(db, items) {
+    if (!Array.isArray(items) || !items.length || items.length > 200) throw E(400, 'לא נבחרו המלצות');
+    var recs = learnOf(db).recommendations, done = [], seen = {};
+    items.forEach(function (it) {
+      var r = recs.filter(function (x) { return x.key === (it && it.key); })[0];
+      if (!r) throw E(409, 'ההמלצה כבר אינה בתוקף. יש לרענן את המסך');
+      if (it.action !== 'approve' && it.action !== 'reject') throw E(400, 'פעולה לא תקינה');
+      if (seen[r.pid + ':' + r.metric]) throw E(400, 'אותו מדד נבחר פעמיים'); seen[r.pid + ':' + r.metric] = 1;
+      done.push({ r: r, action: it.action });
+    });
+    done.forEach(function (d) {
+      var r = d.r;
+      if (d.action === 'reject') { if (db.dismissed.indexOf(r.stamp) < 0) db.dismissed.push(r.stamp); return; }
+      var before = clone(db.official[r.pid]), after = clone(before); after[r.metric] = r.suggested;
+      db.official[r.pid] = after;
+      db.ratingHistory.push({ id: 'h' + (++db.seq), pid: r.pid, ts: now(), by: 'מנהל', source: 'המלצת מערכת הלמידה', note: r.reason, before: before, after: clone(after), learning: { metric: r.metric, computed: r.computed, confidence: r.confidence, nights: r.nights, games: r.games, version: Skl().VERSION } });
+    });
+    return done.length;
+  }
+
   /* ---------- הצעות לעדכון דירוג: המודול העצמאי Ratings (src/domain/ratings) ---------- */
   function suggestRatings(db) {
     return Rat.recommend({ players: db.players, official: db.official, submissions: db.submissions, peerSubs: latestSubs(db, null, true), stats: computeStats(db), dismissed: db.dismissed });
@@ -488,7 +538,7 @@
       })
     };
     s.perf = perfPublic(db, who);
-    if (admin) { s.submissions = db.submissions; s.suggestions = suggestRatings(db); }
+    if (admin) { s.submissions = db.submissions; s.suggestions = suggestRatings(db); s.learning = learningAdmin(db); s.settings.learnedDraw = learnOn(db); }
     else if (who.pid) s.mySubmissions = latestSubs(db, function (x) { return x.rater === who.pid; });
     return s;
   }
@@ -606,16 +656,17 @@
           var codes = viol.map(function (v) { return teams[v.team].color + ':' + v.level; });
           var missing = viol.filter(function (v, i) { return appr.indexOf(codes[i]) < 0; });
           // מגבלות נוספות בשרת: גודל קבוצות והעדפות סגנון שהוגדרו כקשיחות
-          var effR = effRatings(db), trs = {}; db.players.forEach(function (p) { trs[p.id] = p.traits; });
-          var ctxS = Eng.buildCtx({ ids: Object.keys(seenP), ratings: effR, traits: trs, settings: db.settings, k: teams.length }), evS = Eng.evaluate(ctxS, teams.map(function (t) { return t.pids; }));
+          var effR = drawRatings(db), trs = {}; db.players.forEach(function (p) { trs[p.id] = p.traits; }); // האיזון מחושב מהדירוג הלומד (חסום), והמגבלות מהרשמי
+          var ctxS = Eng.buildCtx({ ids: Object.keys(seenP), ratings: effR, official: db.official, traits: trs, settings: db.settings, k: teams.length }), evS = Eng.evaluate(ctxS, teams.map(function (t) { return t.pids; }));
           var extra = []; if (evS.sizeViol) extra.push('size'); Object.keys(evS.pen).forEach(function (sid) { var df = ctxS.styles.filter(function (z) { return z.id === sid; })[0]; if (df && df.mode === 'hard' && evS.pen[sid] > 0) extra.push('style:' + sid); });
           var missX = extra.filter(function (c) { return appr.indexOf(c) < 0; });
           if (missing.length || missX.length) throw E(422, 'ההרכב חורג מהמגבלות ודורש אישור מנהל מפורש: ' + missing.map(function (v) { return 'בקבוצה ' + teams[v.team].color + ' יש ' + v.count + ' שחקנים בדירוג ' + v.level; }).concat(missX.map(function (c) { return c === 'size' ? 'פער גדול מדי בגודל הקבוצות' : 'העדפה קשיחה לא מתקיימת: ' + (STYLE_LABEL(c.slice(6))); })).join('; '));
           codes = codes.concat(extra);
           ev.teams = teams.map(function (t) { return { color: t.color, pids: t.pids.slice(), wins: 0, losses: null, draws: null }; });
           ev.exceptions = codes.map(function (c) { return { code: c, approvedAt: now() }; });
-          ev.draw = { savedAt: now(), strength: evS.scores.map(function (x) { return Math.round(x * 100) / 100; }), gap: Math.round(evS.gapPts * 100) / 100, k: teams.length, meta: cleanMeta(body.meta), algo: Eng.VERSION, settings: { weights: ctxS.st.weights, metricCap: ctxS.st.metricCap, flex: ctxS.st.flex, styles: ctxS.styles.map(function (z) { return { id: z.id, mode: z.mode, weight: z.weight }; }) }, over: evS.over };
+          ev.draw = { savedAt: now(), strength: evS.scores.map(function (x) { return Math.round(x * 100) / 100; }), gap: Math.round(evS.gapPts * 100) / 100, k: teams.length, meta: cleanMeta(body.meta), algo: Eng.VERSION, learned: learnOn(db) ? Skl().VERSION : 0, settings: { weights: ctxS.st.weights, metricCap: ctxS.st.metricCap, flex: ctxS.st.flex, styles: ctxS.styles.map(function (z) { return { id: z.id, mode: z.mode, weight: z.weight }; }) }, over: evS.over };
           ev.ratingSnapshot = {}; teams.forEach(function (t) { t.pids.forEach(function (x) { ev.ratingSnapshot[x] = snap(db.official[x]); }); }); delete ev.ratingSnapshotSource; // דירוגים כפי שהיו בעת ההגרלה
+          ev.learnedSnapshot = {}; teams.forEach(function (t) { t.pids.forEach(function (x) { ev.learnedSnapshot[x] = effR[x]; }); }); // הערכים ששימשו לאיזון בפועל, כדי שחישוב חוזר של ערב היסטורי לא ישתנה
           ev.stats = {}; ev.log = []; ev.mvp = {}; delete ev.base; lineupLog(ev, fixPub ? 'edit' : 'draw', { gap: ev.draw.gap });
           try { ev.prediction = perfPredict(db, teams.map(function (t) { return t.pids; })); } catch (e) { delete ev.prediction; } // תיעוד התחזית כפי שהוצגה בעת ההגרלה
           Object.keys(seenP).forEach(function (x) { ev.attendance[x] = 'yes'; });
@@ -668,11 +719,11 @@
           var nv = violations(db.official, ev.teams.map(function (t) { return t.pids.map(function (i) { return i === body.out ? body['in'] : i; }); })).map(function (v) { return ev.teams[v.team].color + ':' + v.level; }), ap = Array.isArray(body.approvedExceptions) ? body.approvedExceptions : [];
           var need = nv.filter(function (c) { return oldViol.indexOf(c) < 0 && ap.indexOf(c) < 0; });
           if (need.length) throw E(422, 'ההחלפה יוצרת חריגה מהמגבלות ודורשת אישור מנהל מפורש: ' + need.join(', ')); // נבדק לפני כל שינוי, ולכן דחייה אינה משאירה עקבות
-          tOut.pids[tOut.pids.indexOf(body.out)] = body['in']; delete ev.stats[body.out]; if (ev.base) delete ev.base.stats[body.out]; ev.ratingSnapshot = ev.ratingSnapshot || {}; delete ev.ratingSnapshot[body.out]; ev.ratingSnapshot[body['in']] = snap(db.official[body['in']]); ev.ratingSnapshotSource = ev.ratingSnapshotSource || {}; delete ev.ratingSnapshotSource[body.out]; ev.ratingSnapshotSource[body['in']] = 'substitute'; ev.attendance[body['in']] = 'yes';
+          tOut.pids[tOut.pids.indexOf(body.out)] = body['in']; delete ev.stats[body.out]; if (ev.base) delete ev.base.stats[body.out]; ev.ratingSnapshot = ev.ratingSnapshot || {}; delete ev.ratingSnapshot[body.out]; ev.ratingSnapshot[body['in']] = snap(db.official[body['in']]); if (ev.learnedSnapshot) { delete ev.learnedSnapshot[body.out]; ev.learnedSnapshot[body['in']] = drawRatings(db)[body['in']]; } ev.ratingSnapshotSource = ev.ratingSnapshotSource || {}; delete ev.ratingSnapshotSource[body.out]; ev.ratingSnapshotSource[body['in']] = 'substitute'; ev.attendance[body['in']] = 'yes';
           ev.exceptions = (ev.exceptions || []).filter(function (x) { return nv.indexOf(x.code) >= 0 || x.code.indexOf(':') < 0 || x.code.indexOf('style:') === 0; }); nv.forEach(function (c) { if (!ev.exceptions.some(function (x) { return x.code === c; })) ev.exceptions.push({ code: c, approvedAt: now() }); });
           if (ev.draw) { // הכוח והפער מחושבים מחדש לפי צילום הדירוגים, וההרכב מסומן כמי שהשתנה אחרי ההגרלה
-            var effS = {}; participants(ev).forEach(function (x) { effS[x] = effOf(ev.ratingSnapshot[x] || db.official[x]); });
-            var trS = {}; db.players.forEach(function (p) { trS[p.id] = p.traits; }); var evN = Eng.evaluate(Eng.buildCtx({ ids: participants(ev), ratings: effS, traits: trS, settings: db.settings, k: ev.teams.length }), ev.teams.map(function (t) { return t.pids; }));
+            var effS = {}, offS = {}; participants(ev).forEach(function (x) { offS[x] = ev.ratingSnapshot[x] || db.official[x]; effS[x] = (ev.learnedSnapshot && ev.learnedSnapshot[x]) || effOf(offS[x]); });
+            var trS = {}; db.players.forEach(function (p) { trS[p.id] = p.traits; }); var evN = Eng.evaluate(Eng.buildCtx({ ids: participants(ev), ratings: effS, official: offS, traits: trS, settings: db.settings, k: ev.teams.length }), ev.teams.map(function (t) { return t.pids; }));
             ev.draw.strength = evN.scores.map(function (x) { return Math.round(x * 100) / 100; }); ev.draw.gap = Math.round(evN.gapPts * 100) / 100; ev.draw.over = evN.over; ev.draw.changed = now();
             try { ev.prediction = perfPredict(db, ev.teams.map(function (t) { return t.pids; })); } catch (e) { delete ev.prediction; }
           }
@@ -782,13 +833,15 @@
         if (method === 'POST' && m[2] === '/complete') { // משלים רק מדדים לא ידועים. לעולם לא דורס דירוג קיים
           var cur0 = db.official[p.id] || {}, nw = clone(cur0), filled = 0;
           MKEYS.forEach(function (k) { var v = Number(body.metrics && body.metrics[k]); if (cur0[k] == null && okStar(v)) { nw[k] = v; filled++; } });
+          var lpF = db.settings && db.settings.legacyPassing, conf = !!(body.confirmPassing && lpF && lpF[p.id]); if (conf) delete lpF[p.id]; // המנהל אישר שהמדד המשולב הישן מתאים כדירוג המסירות
+          if (!filled && conf) return done();
           if (!filled) throw E(400, 'לא נבחרו מדדים חסרים להשלמה');
           db.official[p.id] = nw;
           db.ratingHistory.push({ id: 'h' + (++db.seq), pid: p.id, ts: now(), by: 'מנהל', source: 'השלמת דירוג', note: '', before: clone(cur0), after: clone(nw) });
           return done();
         }
         if (method === 'PUT' && m[2] === '/rating') {
-          var nm = cleanMetrics(body.metrics, true), before = db.official[p.id] || null; delete p.temp;
+          var nm = cleanMetrics(body.metrics, true), before = db.official[p.id] || null; delete p.temp; if (db.settings && db.settings.legacyPassing && nm.passing != null) delete db.settings.legacyPassing[p.id]; // דירוג שהמנהל שמר במסך שמונת המדדים כבר אינו "מקור משולב קודם"
           if (before && MKEYS.every(function (k) { return before[k] === nm[k]; })) return done();
           db.official[p.id] = nm;
           db.ratingHistory.push({ id: 'h' + (++db.seq), pid: p.id, ts: now(), by: 'מנהל', source: String(body.source || 'עדכון מנהל'), note: String(body.note || ''), before: before ? clone(before) : null, after: clone(nm) });
@@ -805,6 +858,8 @@
         Object.keys(db.settings || {}).forEach(function (k) { if (!(k in ns)) ns[k] = db.settings[k]; }); // פרמטרי מודל התחזית אינם חלק מהגדרות האיזון ונשמרים
         db.settings = ns; return done();
       }
+      if (method === 'POST' && path === '/api/learning/decide') { needAdmin(); decideLearning(db, body.items); return done(); }
+      if (method === 'POST' && path === '/api/learning/settings') { needAdmin(); db.settings = db.settings || Eng.defaultSettings(); if (body.learnedDraw === false) db.settings.learnedDraw = false; else delete db.settings.learnedDraw; return done(); }
       if (method === 'POST' && path === '/api/dismiss') { needAdmin(); if (db.dismissed.indexOf(body.key) < 0) db.dismissed.push(String(body.key)); return done(); }
       throw E(404, 'נתיב לא קיים');
     } catch (e) {
