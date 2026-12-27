@@ -137,3 +137,13 @@ server.js                     שרת HTTP: סטטי, API, כותרות אבטח�
 **גישה.** תפקיד `viewer` (קישור צפייה): קריאה בלבד, בלי דירוגים, מאפיינים פרטיים או מפתחות. `hideRatings` מסתיר משחקנים דירוגים של אחרים. ברירת המחדל לא השתנתה: הדירוגים גלויים.
 
 **תמונות.** מוקטנות בדפדפן ל-192×192, עד 40,000 תווים, נשמרות עם השחקן ונטענות בנפרד (`GET /api/photos`).
+
+## V3.2: שמונה יכולות, למידה, מצטיינים (סכימה 4, ענף `v3-learning`)
+
+- `src/domain/learning/skills.js`: מנוע הלמידה. קלט: שחקנים, דירוג רשמי, ערבים, שאלונים, היסטוריה. פלט: דירוג מחושב וביטחון לכל יכולת, המלצות, המלצות ממתינות. טהור, בלי DB או HTTP. `effective()` מחזיר את הדירוג שמשמש את האיזון, חסום לחצי כוכב מהרשמי.
+- `src/domain/awards/awards.js`: `evening()` למצטייני ערב, `teamOf()` לנבחרת, `hall()` לתארי עונה וכל הזמנים. התוצאות מחושבות מחדש ואינן נשמרות.
+- `src/domain/team-draw/engine.js` (`engine-4`): שמונה מדדים. מגבלות הכוכבים לפי `inp.official`. מדד חסר מקבל אומדן זהיר ומסומן, לעולם לא אפס.
+- `src/application/core.js`: `POST /api/learning/decide`, `/api/learning/settings`, `/api/players/:id/complete`, `/api/evenings/:id/votes`, `/api/evenings/:id/award`. `publicState` מסיר משחקנים את הלמידה, את טבלת המועמדים ואת צילום הדירוג הנלמד.
+- `scripts/build.js` מעתיק גם את `skills.js` ו-`awards.js` אל `public/`, ו-`server.js` מגיש אותם.
+
+נוסחאות, משקלים, כיול ומגבלות: `docs/V3.2-DELIVERY.md`.

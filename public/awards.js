@@ -66,7 +66,7 @@
       } else if (maxG > 0) { C.personal = r.g / maxG; why.personal = r.g + ' שערים'; }
       // מעבר לצפוי: השחקן מול הממוצע שלו עד כה, והקבוצה מול התחזית
       var ex = [], pr = inp.prior && inp.prior[r.pid];
-      if (!r.def && pr && pr.nights >= P.PRIOR_NIGHTS) { var d = (r.g + 0.7 * r.a) - pr.perNight; ex.push(Math.max(0, Math.min(1, 0.5 + d / 4))); why.expected = (d >= 0 ? '+' : '') + r1(d) + ' מעל הממוצע האישי'; }
+      if (!r.def && pr && pr.nights >= P.PRIOR_NIGHTS) { var d = (r.g + 0.7 * r.a) - pr.perNight; ex.push(Math.max(0, Math.min(1, 0.5 + d / 4))); why.expected = Math.abs(d) < 0.05 ? 'כמו הממוצע האישי' : (d > 0 ? 'מעל הממוצע האישי ב-' : 'מתחת לממוצע האישי ב-') + r1(Math.abs(d)); }
       if (inp.expectedShare && inp.expectedShare[r.team] != null && allGames) { var totalShare = sum(tInfo.map(function (x) { return x.share; })), act = totalShare ? t.share / totalShare : 0, dv = act - inp.expectedShare[r.team]; ex.push(Math.max(0, Math.min(1, 0.5 + dv * 2))); why.expected = (why.expected ? why.expected + ', ' : '') + 'הקבוצה ' + (dv >= 0 ? 'מעל' : 'מתחת ל') + 'תחזית'; }
       if (ex.length) C.expected = sum(ex) / ex.length;
       // קבוצתיות: בישולים מתוך שערי הקבוצה, והערכות קבוצתיות של הערב
@@ -81,11 +81,11 @@
     var A = {}, pidOf = function (r) { return r.pid; };
     // שחקן המחזור
     var cand = rows.filter(function (r) { return r.score != null && r.measured >= P.MIN; }), best = tops(cand, function (r) { return r.score; });
-    if (best) { var w0 = best.winners[0]; A.mvp = { winners: best.winners.map(pidOf), score: best.value, partial: w0.measured < P.FULL, measured: w0.measured, components: w0.components, why: w0.components.filter(function (c) { return c.weight > 0; }).sort(function (a, b) { return b.weight * b.value - a.weight * a.value; }).slice(0, 3).map(function (c) { return c.label + (c.why ? ' (' + c.why + ')' : ''); }).join(', ') }; }
+    if (best) { var w0 = best.winners[0]; A.mvp = { winners: best.winners.map(pidOf), score: best.value, partial: w0.measured < P.FULL, measured: w0.measured, components: w0.components, why: w0.components.filter(function (c, ci, all) { return c.weight > 0 && (c.value >= 0.5 || !all.some(function (q) { return q.weight > 0 && q.value >= 0.5; })); }).sort(function (a, b) { return b.weight * b.value - a.weight * a.value; }).slice(0, 3).map(function (c) { return c.label + (c.why ? ' (' + c.why + ')' : ''); }).join(', ') }; }
     else A.mvp = { winners: [], none: true, why: 'אין מספיק נתונים לבחירה אמינה. יש להשלים תוצאות, שערים או הצבעות' };
     if (inp.override && inp.override.pid && rows.some(function (r) { return r.pid === inp.override.pid; })) A.mvp.manual = { pid: inp.override.pid, reason: inp.override.reason || '', by: inp.override.by || 'מנהל', ts: inp.override.ts || null, algorithm: (A.mvp.winners || []).slice() }; // בחירה ידנית מתועדת בנפרד ואינה מוצגת כבחירת האלגוריתם
     var ts = tops(rows, function (r) { return r.g; }); if (ts) A.topScorer = { winners: ts.winners.map(pidOf), value: ts.value };
-    var ta = tops(rows, function (r) { return r.a; }); if (ta) A.topAssists = { winners: ta.winners.map(pidOf), value: ta.value };
+    var ta = tops(rows, function (r) { return r.a; }); if (ta && (ta.value > 1 || ta.winners.length <= 3)) A.topAssists = { winners: ta.winners.map(pidOf), value: ta.value };
     // מצטיין ההגנה: רק כשנמדדו פעולות הגנה או תוצאות משחקים
     if (maxAct > 0) { var da = tops(rows, function (r) { return r.act || 0; }); A.defense = { winners: da.winners.map(pidOf), value: da.value, basis: 'פעולות הגנה שנמדדו' }; }
     else if (agVals.length === tInfo.length && agVals.length > 1) { var bt = tInfo.filter(function (t) { return Math.abs(t.against - Math.min.apply(0, agVals)) < 1e-9; }); if (bt.length === 1) { var dw = rows.filter(function (r) { return r.team === bt[0].idx && r.def; }); if (dw.length) A.defense = { winners: dw.map(pidOf), value: r2(bt[0].against), basis: 'השחקנים ההגנתיים בקבוצה שספגה הכי מעט (' + r2(bt[0].against) + ' למשחק)' }; else A.defense = { winners: [], none: true, why: 'הקבוצה שספגה הכי מעט בלי שחקן הגנתי מובהק, ופעולות הגנה אישיות לא נמדדו' }; } else A.defense = { winners: [], none: true, why: 'שוויון בשערי החובה, ופעולות הגנה אישיות לא נמדדו' }; }

@@ -62,7 +62,7 @@
     var tg = topOf(rs, 'g'), ta = topOf(rs, 'a'), mv = mvpOf(ev), G = 'תמונת הערב';
     add(G, '⚽ שערים בערב: ' + rs.reduce(function (s, r) { return s + r.g; }, 0) + ' | 🅰️ בישולים: ' + rs.reduce(function (s, r) { return s + r.a; }, 0));
     add(G, '👑 מלכי השערים: ' + (tg ? names(tg.list.map(function (x) { return pn(S, x.id); })) + ' (' + tg.n + ')' : 'לא נרשמו שערים'));
-    add(G, '🎯 מלכי הבישולים: ' + (ta ? names(ta.list.map(function (x) { return pn(S, x.id); })) + ' (' + ta.n + ')' : 'לא נרשמו בישולים'));
+    add(G, '🎯 מלכי הבישולים: ' + (!ta ? 'לא נרשמו בישולים' : (ta.n <= 1 && ta.list.length > 3) ? 'אין מוביל, ' + ta.list.length + ' שחקנים עם בישול אחד' : names(ta.list.map(function (x) { return pn(S, x.id); })) + ' (' + ta.n + ')'));
     var AW = awardsOf(ev, ctx);
     if (!AW) add(G, '⭐ מוביל ההצבעות: ' + (mv ? names(mv.ids.map(function (i) { return pn(S, i); })) + ' (' + mv.n + ' קולות)' : 'טרם נבחר'));
     else { // מצטייני המחזור: זוכים בלבד. בלי ציונים, דירוגים, הערכות מנהל או נימוקים פנימיים
