@@ -195,7 +195,7 @@ function publishedBlock(ev) {
   var n = ev.teams.reduce(function (t, x) { return t + x.pids.length; }, 0), p = ev.pub, d = ev.draw, h = '<div class="small muted" style="margin-bottom:6px">' + n + ' משתתפים · יום ' + dname(ev.date) + ' ' + fdate(ev.date) + (ev.time ? ' · ' + esc(ev.time) : '') + '</div>' + teamsBlock(ev);
   if (p && p.updatedAt) {
     var u = (p.updates || []).slice(-1)[0];
-    h += '<div class="warn" style="margin-top:8px">ההרכב עודכן לאחרונה ב-' + fil(p.updatedAt) + (u ? ': ' + esc(pn(u.out)) + ' הוחלף ב-' + esc(pn(u['in'])) : '') + '.</div>';
+    h += '<div class="warn" style="margin-top:8px">ההרכב עודכן לאחרונה ב-' + fil(p.updatedAt) + (u ? (u.edit ? ((u.removed || []).length ? '. ירדו מההרכב: ' + u.removed.map(function (i) { return esc(pn(i)); }).join(', ') : '') + ((u.added || []).length ? '. נוספו: ' + u.added.map(function (i) { return esc(pn(i)); }).join(', ') : '') : ': ' + esc(pn(u.out)) + ' הוחלף ב-' + esc(pn(u['in']))) : '') + '.</div>';
   }
   if (d) {
     var m = d.changed ? {} : d.meta || {};
@@ -222,7 +222,7 @@ function pubCard(ev) {
     h += ch0;
     h += '<div class="small muted" style="margin-top:6px">השחקנים יראו מסך "הקבוצות מוכנות" עם ספירה לאחור' + (st === 'scheduled' ? '' : ' רק אחרי קביעת מועד') + '. הפרסום מתבצע בשרת גם כשאינך מחובר, ומפרסם בדיוק את ההרכב שאושר.</div>';
   }
-  if (st === 'published') h += '<div class="small muted" style="margin-top:6px">לשחקן שלא מגיע: כפתור ההחלפה במסך הרישום. השחקנים יראו שההרכב עודכן ומתי.</div>';
+  if (st === 'published') h += (ev.status === 'upcoming' ? '<button class="btn block" style="margin-top:8px" data-act="editLineup" data-ev="' + ev.id + '">תיקון ההרכב שפורסם (ביטולים ושינויים)</button>' : '') + '<div class="small muted" style="margin-top:6px">שחקן ביטל? פותחים את ההרכב לתיקון: אפשר להוריד שחקן, להוסיף שחקן ולהעביר בין קבוצות, ואז לשמור. ההרכב נשאר מפורסם, והשחקנים יראו מה השתנה ומתי.</div>';
   if (st !== 'cancelled') h += b('cancel', st === 'published' ? 'ביטול הפרסום והסתרת ההרכב' : 'ביטול ההגרלה', 'danger');
   else h += '<div class="small muted" style="margin-top:6px">ההגרלה מבוטלת ואינה מוצגת לשחקנים. להגרלה חדשה: בצע הגרלה ושמור.</div>';
   return card('פרסום ההרכבים', h + hist, 'cal');
@@ -237,6 +237,7 @@ function drawHistHtml() {
     var x = r.d, t = PACT[r.a] || r.a, more = '';
     if (r.a === 'saved' && x) more = ' · פער ' + fx(x.gap) + ' · ' + x.players + ' שחקנים';
     else if ((r.a === 'scheduled' || r.a === 'rescheduled') && x && x.publishAt) more = ': ' + fil(x.publishAt);
+    else if (r.a === 'updated' && x && x.removed) more = ' · ' + x.players + ' שחקנים' + (x.removed.length ? ' · ירדו: ' + x.removed.map(function (i) { return esc(pn(i)); }).join(', ') : '') + (x.added.length ? ' · נוספו: ' + x.added.map(function (i) { return esc(pn(i)); }).join(', ') : '');
     else if (r.a === 'updated' && x) more = ': ' + esc(pn(x.out)) + ' ← ' + esc(pn(x['in']));
     else if (typeof x === 'string') more = ' · ' + esc(x);
     return '<div class="frow" style="align-items:flex-start"><span><b>' + t + '</b>' + more + '<div class="small muted">ערב ' + fdate(r.date) + ' · ' + (r.by === 'server' ? 'אוטומטי' : 'מנהל') + '</div></span><span class="small muted">' + fil(r.at) + '</span></div>';
@@ -539,7 +540,7 @@ function drawResult(ev) {
   C.METRICS.forEach(function (m, mi) { var j = EN.MK.indexOf(m[0]); cm += '<div class="cmp"><div class="lab">' + m[1] + '</div>' + T.map(function (t, i) { var av = E.means[i][j]; return '<div class="b"><div class="bar"><i style="width:' + (av * 20) + '%;background:' + tcol(D.colors[i]) + '"></i></div><span>' + av.toFixed(1) + '</span></div>'; }).join('') + '</div>'; });
   cm = cm.replace('</div>', '</div>' + '<div class="cmp"><div class="lab">ציון כוח כולל (מתוך 100)</div>' + T.map(function (t, i) { return '<div class="b"><div class="bar"><i style="width:' + sc[i] + '%;background:' + tcol(D.colors[i]) + '"></i></div><span>' + fx(sc[i]) + '</span></div>'; }).join('') + '</div>');
   h += card('השוואת כוחות (ממוצע לשחקן)', cm, 'chart');
-  h += '<div class="grid2"><button class="btn sec" data-act="reColors">הגרלת צבעים מחדש</button><button class="btn sec" data-act="doShuffle">ערבוב חוזר (הרכב שונה)</button></div><div class="grid2" style="margin-top:8px"><button class="btn sec" data-act="doDraw">אופטימיזציה מחדש לכולם</button>' + (D.flex ? '<button class="btn sec" data-act="flexOff">חזרה לאופטימלי בלבד</button>' : '<button class="btn sec" data-act="flexOn">אישור חלוקה קרובה לאופטימלית</button>') + '</div><div class="grid2" style="margin-top:8px"><button class="btn sec" data-act="copyDraw">העתקה</button><button class="btn sec" data-act="shareDraw">שיתוף בוואטסאפ</button></div><div class="grid2" style="margin-top:8px"><button class="btn" data-act="saveDraw">שמירה והמשך לאישור</button><button class="btn sec" data-act="drawDrop">סגירה בלי שמירה</button></div><div class="small muted center" style="margin-top:8px">בשיתוף לא נחשפים דירוגים.</div>';
+  h += '<div class="grid2"><button class="btn sec" data-act="reColors">הגרלת צבעים מחדש</button><button class="btn sec" data-act="doShuffle">ערבוב חוזר (הרכב שונה)</button></div><div class="grid2" style="margin-top:8px"><button class="btn sec" data-act="doDraw">אופטימיזציה מחדש לכולם</button>' + (D.flex ? '<button class="btn sec" data-act="flexOff">חזרה לאופטימלי בלבד</button>' : '<button class="btn sec" data-act="flexOn">אישור חלוקה קרובה לאופטימלית</button>') + '</div><div class="grid2" style="margin-top:8px"><button class="btn sec" data-act="copyDraw">העתקה</button><button class="btn sec" data-act="shareDraw">שיתוף בוואטסאפ</button></div><div class="grid2" style="margin-top:8px"><button class="btn" data-act="saveDraw">' + (ev.pub && ev.pub.state === 'published' ? 'שמירת התיקון' : 'שמירה והמשך לאישור') + '</button><button class="btn sec" data-act="drawDrop">סגירה בלי שמירה</button></div><div class="small muted center" style="margin-top:8px">בשיתוף לא נחשפים דירוגים.</div>';
   return h;
 }
 function pendHtml() {
@@ -1068,7 +1069,9 @@ var A = {
   doSave: function (codes) {
     var D = U.draw, e = D.touched ? null : D.res.eng, meta = e ? { method: e.method, complete: !!e.complete, leaves: e.leaves, legal: e.legal == null ? undefined : e.legal, ms: e.ms, estPartitions: e.estPartitions } : { manual: true };
     var body = { teams: D.res.teams.map(function (t, i) { return { color: D.colors[i], pids: t }; }), approvedExceptions: codes, meta: meta };
-    mut('POST', '/api/evenings/' + D.evId + '/teams', body, 'ההרכבים והכתבה נשמרו. ממתינים לאישור').then(function (r) {
+    var evS = evOf(D.evId), fixPub = !!(evS && evS.pub && evS.pub.state === 'published');
+    if (fixPub) { if (!confirm('ההרכב כבר פורסם. השינוי יוצג לשחקנים מיד, בלי אישור נוסף. לשמור?')) return; body.keepPublished = true; }
+    mut('POST', '/api/evenings/' + D.evId + '/teams', body, fixPub ? 'ההרכב המפורסם עודכן. השחקנים רואים את ההרכב החדש' : 'ההרכבים והכתבה נשמרו. ממתינים לאישור').then(function (r) {
       if (r && r.status === 200) { U.rec.evId = D.evId; D.res = null; D.pend = null; render(); }
     });
   },

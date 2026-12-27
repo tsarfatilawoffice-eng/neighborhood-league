@@ -575,7 +575,10 @@
           var teams = body.teams; if (!Array.isArray(teams) || teams.length < 2 || teams.length > 6) throw E(400, 'מספר קבוצות לא תקין');
           var seenP = {}; teams.forEach(function (t) { if (!t.color || !Array.isArray(t.pids)) throw E(400, 'קבוצה לא תקינה'); t.pids.forEach(function (x) { getPl(x); if (!db.official[x]) throw E(400, 'לשחקן אין דירוג'); if (seenP[x]) throw E(400, 'שחקן מופיע פעמיים'); seenP[x] = 1; }); });
           if (ev.status !== 'upcoming') throw E(409, 'הערב כבר הסתיים. אי אפשר להחליף הרכבים, כדי לא למחוק תוצאות היסטוריות.');
-          if (ev.pub && ev.pub.state === 'published') throw E(409, 'ההרכבים כבר פורסמו לשחקנים. לשינוי נקודתי יש להחליף שחקן, ולהגרלה חדשה יש לבטל קודם את הפרסום.');
+          // תיקון הרכב שכבר פורסם (ביטולים של הרגע האחרון): רק באישור מפורש של המנהל, וההרכב נשאר מפורסם
+          var fixPub = !!(ev.pub && ev.pub.state === 'published');
+          if (fixPub && body.keepPublished !== true) throw E(409, 'ההרכבים כבר פורסמו לשחקנים. לתיקון יש לפתוח את ההרכב המפורסם לשינוי ולאשר שהשינוי יוצג לשחקנים מיד.');
+          var wasIn = participants(ev);
           var hasRes = ev.teams.some(function (t) { return (t.wins || 0) + (t.losses || 0) + (t.draws || 0) > 0; }) || Object.keys(ev.stats).some(function (x) { return ev.stats[x].goals || ev.stats[x].assists; });
           if (hasRes) throw E(409, 'כבר נרשמו תוצאות בערב הזה. אי אפשר להחליף הרכבים ולמחוק אותן.');
           // אכיפת מגבלות גם בשרת: חריגה נשמרת רק באישור מפורש של המנהל, לכל חריגה בנפרד
@@ -593,9 +596,16 @@
           ev.exceptions = codes.map(function (c) { return { code: c, approvedAt: now() }; });
           ev.draw = { savedAt: now(), strength: evS.scores.map(function (x) { return Math.round(x * 100) / 100; }), gap: Math.round(evS.gapPts * 100) / 100, k: teams.length, meta: cleanMeta(body.meta), algo: Eng.VERSION, settings: { weights: ctxS.st.weights, metricCap: ctxS.st.metricCap, flex: ctxS.st.flex, styles: ctxS.styles.map(function (z) { return { id: z.id, mode: z.mode, weight: z.weight }; }) }, over: evS.over };
           ev.ratingSnapshot = {}; teams.forEach(function (t) { t.pids.forEach(function (x) { ev.ratingSnapshot[x] = snap(db.official[x]); }); }); delete ev.ratingSnapshotSource; // דירוגים כפי שהיו בעת ההגרלה
-          ev.stats = {}; ev.log = []; ev.mvp = {}; delete ev.base; lineupLog(ev, 'draw', { gap: ev.draw.gap });
+          ev.stats = {}; ev.log = []; ev.mvp = {}; delete ev.base; lineupLog(ev, fixPub ? 'edit' : 'draw', { gap: ev.draw.gap });
           try { ev.prediction = perfPredict(db, teams.map(function (t) { return t.pids; })); } catch (e) { delete ev.prediction; } // תיעוד התחזית כפי שהוצגה בעת ההגרלה
           Object.keys(seenP).forEach(function (x) { ev.attendance[x] = 'yes'; });
+          if (fixPub) { // ההרכב נשאר מפורסם, השחקנים רואים מי ירד ומי נוסף, ומי שירד מסומן כלא מגיע
+            var removed = wasIn.filter(function (x) { return !seenP[x]; }), added = Object.keys(seenP).filter(function (x) { return wasIn.indexOf(x) < 0; }), pf = ev.pub;
+            removed.forEach(function (x) { ev.attendance[x] = 'no'; });
+            ev.draw.changed = now(); pf.updatedAt = now(); pf.updates = (pf.updates || []).concat([{ at: pf.updatedAt, edit: true, removed: removed, added: added }]).slice(-20);
+            pubLog(ev, 'updated', 'admin', { removed: removed, added: added, players: Object.keys(seenP).length }); News().onSubstitute(napi(), db, ev);
+            return done();
+          }
           ev.pub = newPub(ev); pubLog(ev, 'saved', 'admin', { gap: ev.draw.gap, k: ev.draw.k, players: Object.keys(seenP).length }); // נשמר כטיוטה: גלוי למנהל בלבד עד אישור ופרסום
           News().onDraw(napi(), db, ev);
           return done();

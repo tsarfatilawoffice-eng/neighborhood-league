@@ -55,6 +55,21 @@ const out = ev.teams[0].pids[0], inn = db.players[15].id, tBefore = ev.teams[0].
 r = call(A, 'POST', '/api/evenings/' + ev.id + '/substitute', { out, in: inn, approvedExceptions: EXC }); ok(r.status === 200, 'החלפה אחרי פרסום (' + r.status + ' ' + (r.data.error || '') + ')');
 pe = view(P, ev); ok(ev.pub.state === 'published' && pe.pub.updatedAt && pe.pub.updates.length === 1 && pe.pub.updates[0].out === out && pe.teams[0].pids.includes(inn) && !pe.teams[0].pids.includes(out), 'השחקנים רואים שההרכב עודכן ומתי');
 ok(call(A, 'POST', '/api/evenings/' + ev.id + '/teams', { teams: TEAMS, approvedExceptions: EXC }).status === 409, 'הגרלה חדשה אחרי פרסום נחסמת עד ביטול הפרסום');
+// --- תיקון הרכב מפורסם: ביטולים של הרגע האחרון ---
+{ const U = '/api/evenings/' + ev.id + '/teams', before = JSON.stringify(ev.teams), was = ev.teams.flatMap(t => t.pids), extra = db.players[15].id;
+  const FIX = [{ color: 'אדומים', pids: ids.slice(0, 4) }, { color: 'כחולים', pids: ids.slice(5, 9).concat([extra]) }, { color: 'ירוקים', pids: ids.slice(10, 15) }];
+  ok(call(P, 'POST', U, { teams: FIX, approvedExceptions: EXC, keepPublished: true }).status === 403, 'שחקן אינו מתקן הרכב מפורסם');
+  ok(call(A, 'POST', U, { teams: FIX, approvedExceptions: EXC }).status === 409 && JSON.stringify(ev.teams) === before, 'בלי אישור מפורש ההרכב המפורסם לא משתנה');
+  const now2 = FIX.flatMap(t => t.pids), gone = was.filter(x => !now2.includes(x)), came = now2.filter(x => !was.includes(x));
+  const r = call(A, 'POST', U, { teams: FIX, approvedExceptions: EXC, keepPublished: true }); ok(r.status === 200, 'המנהל מתקן הרכב מפורסם: ' + JSON.stringify(r.data.error || ''));
+  ok(ev.pub.state === 'published' && ev.pub.updatedAt && ev.teams[0].pids.length === 4 && ev.teams[1].pids.indexOf(extra) >= 0, 'ההרכב נשאר מפורסם ומכיל את התיקון');
+  const u = ev.pub.updates[ev.pub.updates.length - 1]; ok(u.edit && gone.length === 2 && came.length === 1 && JSON.stringify(u.removed.slice().sort()) === JSON.stringify(gone.slice().sort()) && JSON.stringify(u.added.slice().sort()) === JSON.stringify(came.slice().sort()), 'נרשם מי ירד ומי נוסף');
+  ok(gone.every(g => ev.attendance[g] === 'no') && ev.attendance[extra] === 'yes', 'מי שירד מסומן כלא מגיע, ומי שנוסף כמגיע');
+  const pv = call(P, 'GET', '/api/state').data.evenings.find(e => e.id === ev.id); ok(pv.teams.length === 3 && pv.teams[0].pids.length === 4 && pv.pub.updates.slice(-1)[0].removed.length === gone.length, 'שחקן רואה מיד את ההרכב המתוקן ואת העדכון');
+  ok(ev.pub.history.slice(-1)[0].action === 'updated' && ev.lineupHistory.slice(-1)[0].kind === 'edit', 'התיקון נרשם בהיסטוריה');
+  call(A, 'POST', '/api/evenings/' + ev.id + '/result', { team: 0, field: 'wins', delta: 1, reqId: 'fixpub-res' }); ok(call(A, 'POST', U, { teams: TEAMS, approvedExceptions: EXC, keepPublished: true }).status === 409, 'אחרי שנרשמו תוצאות אי אפשר לתקן הרכב');
+  call(A, 'POST', '/api/evenings/' + ev.id + '/result', { team: 0, field: 'wins', delta: -1, reqId: 'fixpub-res2' });
+  ok(call(A, 'POST', U, { teams: TEAMS, approvedExceptions: EXC, keepPublished: true }).status === 200 && JSON.stringify(ev.teams.map(t => t.pids)) === JSON.stringify(TEAMS.map(t => t.pids)) && ev.pub.state === 'published', 'אפשר להחזיר את ההרכב המקורי'); }
 // 7. ביטול הפרסום מסתיר, והגרלה חדשה יוצרת טיוטה
 ok(pub(ev, { action: 'cancel' }).status === 200 && view(P, ev).teams.length === 0 && view(P, ev).pub === undefined, 'ביטול מסתיר את ההרכב מהשחקנים');
 ok(save(ev).status === 200 && ev.pub.state === 'draft', 'אחרי ביטול אפשר להגריל מחדש (טיוטה חדשה)');
