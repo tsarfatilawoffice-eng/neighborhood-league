@@ -37,6 +37,10 @@
     if (facts.debut) l = l.concat(cands('FACT.debut', T.FACT.debut, 4));
     if (facts.king) { v.g = facts.king; l = l.concat(cands('FACT.king', T.FACT.king, 3)); }
     if (facts.lastgoals) { v.gt = gt(facts.lastgoals); l = l.concat(cands('FACT.lastgoals', T.FACT.lastgoals, 2)); }
+    if (facts.streak) { v.s = facts.streak; l = l.concat(cands('FACT.streak', T.FACT.streak, 3)); }
+    if (facts.drought) { v.s = facts.drought; l = l.concat(cands('FACT.drought', T.FACT.drought, 2)); }
+    if (facts.mvp) l = l.concat(cands('FACT.mvp', T.FACT.mvp, 3));
+    if (facts.improved) l = l.concat(cands('FACT.improved', T.FACT.improved, 2));
     if (facts.lastassist) { v.at = at(facts.lastassist); l = l.concat(cands('FACT.lastassist', T.FACT.lastassist, 2)); }
     if (!l.length) l = cands('GEN.g', T.GEN, 1);
     return fill(pick(c, pid, l).t, v);

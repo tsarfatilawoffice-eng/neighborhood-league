@@ -29,7 +29,7 @@
   // ממדדים: רק מדד שיא, או הצירוף שליטה גבוהה עם מעט מסירות. הדירוג הכללי אינו משמש לעולם, ומדד נמוך לבדו אינו הופך לבדיחה
   function fromRatings(r) {
     if (!r) return []; var o = [];
-    if (r.fitness === 5) o.push('runs'); if (r.defense === 5) o.push('anchor'); if (r.passing === 5) o.push('passer'); if (r.control === 5) o.push('tech'); if (r.attack === 5) o.push('attacker');
+    if (r.fitness === 5) o.push('runs'); if (r.defense === 5) o.push('anchor'); if (r.passing === 5) o.push('passer'); if (r.technique === 5 || (r.technique == null && r.control === 5)) o.push('tech'); if (r.teamwork === 5) o.push('teamplay'); if (r.attack === 5) o.push('attacker');
     if (r.control >= 4 && r.passing != null && r.passing <= 2) o.push('hog');
     return o;
   }

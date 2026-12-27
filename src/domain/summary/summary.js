@@ -27,6 +27,8 @@
     var c = ev.mvp ? Core.tally(ev.mvp) : (ev.mvpCounts || {}), ids = Object.keys(c), mx = Math.max.apply(0, ids.map(function (i) { return c[i]; }).concat([0]));
     return mx ? { n: mx, ids: ids.filter(function (i) { return c[i] === mx; }) } : null;
   }
+  function awardsOf(ev, ctx) { var a = (ctx && ctx.awards) || ev.awards; return a && a.awards && a.awards.mvp ? a : null; }
+  function awWin(AW, k) { var a = AW.awards[k]; return !a || a.none ? [] : k === 'mvp' && a.manual ? [a.manual.pid] : (a.winners || []); }
   function leaders(st, key) { var arr = Object.keys(st.players).map(function (k) { return st.players[k]; }); var mx = 0; arr.forEach(function (x) { if (x[key] > mx) mx = x[key]; }); return mx > 0 ? { n: mx, ids: arr.filter(function (x) { return x[key] === mx; }).map(function (x) { return x.pid; }) } : null; }
 
   // הקשר עונתי: מה השתנה בגלל הערב הזה (רק ממה שתועד)
@@ -61,7 +63,15 @@
     add(G, '⚽ שערים בערב: ' + rs.reduce(function (s, r) { return s + r.g; }, 0) + ' | 🅰️ בישולים: ' + rs.reduce(function (s, r) { return s + r.a; }, 0));
     add(G, '👑 מלכי השערים: ' + (tg ? names(tg.list.map(function (x) { return pn(S, x.id); })) + ' (' + tg.n + ')' : 'לא נרשמו שערים'));
     add(G, '🎯 מלכי הבישולים: ' + (ta ? names(ta.list.map(function (x) { return pn(S, x.id); })) + ' (' + ta.n + ')' : 'לא נרשמו בישולים'));
-    add(G, '⭐ שחקן מצטיין: ' + (mv ? names(mv.ids.map(function (i) { return pn(S, i); })) + ' (' + mv.n + ' קולות)' : 'טרם נבחר'));
+    var AW = awardsOf(ev, ctx);
+    if (!AW) add(G, '⭐ מוביל ההצבעות: ' + (mv ? names(mv.ids.map(function (i) { return pn(S, i); })) + ' (' + mv.n + ' קולות)' : 'טרם נבחר'));
+    else { // מצטייני המחזור: זוכים בלבד. בלי ציונים, דירוגים, הערכות מנהל או נימוקים פנימיים
+      var M = 'מצטייני המחזור', mw = awWin(AW, 'mvp'), fin = AW.status === 'final';
+      add(M, '🏆 שחקן המחזור' + (fin ? '' : ' (ראשוני, ההצבעות פתוחות)') + ': ' + (mw.length ? names(mw.map(function (i) { return pn(S, i); })) + (AW.awards.mvp.manual ? ' (בחירת מנהל)' : mw.length > 1 ? ' (זכייה משותפת)' : '') : 'לא נבחר: אין מספיק נתונים'));
+      [['defense', '🛡️'], ['teamPlayer', '🤝'], ['improver', '📈'], ['surprise', '✨']].forEach(function (x) { var w = awWin(AW, x[0]); if (w.length) add(M, x[1] + ' ' + AW.awards[x[0]].title + ': ' + names(w.map(function (i) { return pn(S, i); }))); });
+      var du = AW.awards.duo; if (du && du.pairs && du.pairs.length) add(M, '👥 ' + du.title + ': ' + du.pairs.map(function (p) { return pn(S, p[0]) + ' ו' + pn(S, p[1]); }).join(' · '));
+      var tm = AW.awards.team; if (tm && !tm.none && tm.colors && tm.colors.length) add(M, '🏅 ' + tm.title + ': ' + names(tm.colors));
+    }
     var A = 'הישגים אישיים';
     rs.filter(function (x) { return x.g || x.a; }).sort(function (a, b) { return b.g - a.g || b.a - a.a; }).forEach(function (x) { add(A, pn(S, x.id) + ': ' + H.stat(x.g, x.a) + (x.g >= 3 ? ', שלושה שערים או יותר בערב אחד' : '')); });
     ev.teams.forEach(function (t) { add('מי שיחק', t.color + ': ' + names(t.pids.map(function (i) { return pn(S, i); }))); }); // כל משתתף מופיע, גם בלי שער או בישול
@@ -145,6 +155,14 @@
       add('הקבוצות', dotOf(t.color) + ' ' + fill(one(key, { TEAMW: TEAMW, TEAMTIE: TEAMTIE, TEAML: TEAML, TEAMM: TEAMM }[key]), { c: t.color, w: w ? wt(w) : 'בלי ניצחון רשום', gp: g > 0 ? ' (' + gt(g) + ')' : '' }), 't' + ti + 'hum', { color: t.color });
     });
     rs.forEach(function (r) { add('השחקנים', playerLine(S, r, c), 'p:' + r.id, { pid: r.id, color: r.team }); });
+    var AW = awardsOf(ev, ctx);
+    if (AW) { // משפט על שחקן המחזור, ועוד עד שני תארים. רק תארים שהוענקו בפועל
+      var say = function (k, ids, id) { var p = H.pick(c, '*', H.cands('AWARD.' + k, T.AWARD[k])); if (p) add('המצטיינים', fill(p.t, { n: names(ids.map(function (i) { return pn(S, i); })) }), id); };
+      var mw = awWin(AW, 'mvp'); if (mw.length) say(mw.length > 1 ? 'mvpJoint' : 'mvp', mw, 'aw-mvp');
+      var rest = ['defense', 'improver', 'surprise', 'teamPlayer'].filter(function (k) { var w = awWin(AW, k); return w.length && w.length <= 2 && w.join() !== mw.join(); }), got = 0;
+      while (rest.length && got < 2) { var k = rest.splice(Math.floor(c.rd() * rest.length), 1)[0]; say(k, awWin(AW, k), 'aw-' + k); got++; }
+      var du = AW.awards.duo; if (du && du.pairs && du.pairs.length === 1 && got < 2) say('duo', du.pairs[0], 'aw-duo');
+    }
     versus(S, ev, ctx.claims, c).forEach(function (x, i) { add('התחזית מול המגרש', x, 'v' + i); });
     // יריבויות ושיאים לאורך העונה (רק מה שתועד)
     var sl = [], two = ev.teams.slice().sort(function (a, b) { return (b.wins || 0) - (a.wins || 0); });

@@ -14,11 +14,11 @@
   // שילובים לפי מאפיינים ידועים. tr: {pid: רשימת מזהי מאפיינים}
   function combos(pids, tr) {
     var has = function (i, l) { return l.some(function (x) { return (tr[i] || []).indexOf(x) >= 0; }); }, who = function (l) { return pids.filter(function (i) { return has(i, l); }); }, out = [];
-    var hogs = who(['hog']), pass = who(['passer']), att = who(['finisher', 'attacker']), back = who(['slowback']), def = who(['anchor', 'defender']), run = who(['runs']), slow = who(['lowrun', 'tires', 'lowfit']), tech = who(['tech']);
+    var hogs = who(['hog']), pass = who(['passer']), att = who(['finisher', 'attacker']), back = who(['slowback']), def = who(['anchor', 'defender']), run = who(['runs']), slow = who(['lowrun', 'tires', 'lowfit']), tech = who(['tech']), team = who(['teamplay']);
     var pair = function (id, A, B) { for (var i = 0; i < A.length; i++) for (var j = 0; j < B.length; j++) if (A[i] !== B[j]) { out.push({ id: id, a: A[i], b: B[j] }); return; } };
     var two = function (id, A) { if (A.length >= 2) out.push({ id: id, a: A[0], b: A[1] }); };
     two('hogs', hogs); pair('supply', pass, att); pair('cover', back, def.filter(function (i) { return back.indexOf(i) < 0; }));
-    if (run.length >= 3) out.push({ id: 'engines', list: run }); two('wall', def); pair('lungs', run.filter(function (i) { return slow.indexOf(i) < 0; }), slow); two('artists', tech); two('generous', pass);
+    if (run.length >= 3) out.push({ id: 'engines', list: run }); two('wall', def); pair('lungs', run.filter(function (i) { return slow.indexOf(i) < 0; }), slow); two('artists', tech); two('generous', pass); pair('maestro', tech.filter(function (i) { return team.indexOf(i) < 0; }), team.filter(function (i) { return tech.indexOf(i) < 0; }));
     pair('teach', pass.filter(function (i) { return hogs.indexOf(i) < 0; }), hogs.filter(function (i) { return pass.indexOf(i) < 0; }));
     return out;
   }

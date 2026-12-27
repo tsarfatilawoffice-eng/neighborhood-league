@@ -27,10 +27,18 @@
   function facts(api, db, ev) {
     var past = playedBefore(db, ev), last = past[0], all = api.computeStats(db).players, sea = api.computeStats(api.seasonView(db)).players, mx = 0, o = {};
     Object.keys(sea).forEach(function (i) { mx = Math.max(mx, sea[i].goals); });
+    var lm = last && api.awardsOf ? (api.awardsOf(db, last).awards || {}).mvp : null, lastMvp = lm ? (lm.manual ? [lm.manual.pid] : lm.winners || []) : [];
     ev.teams.forEach(function (t) { t.pids.forEach(function (i) {
       var f = o[i] = {}, s = last && last.teams.some(function (q) { return q.pids.indexOf(i) >= 0; }) ? last.stats[i] : null;
       if (mx && sea[i] && sea[i].goals === mx) f.king = mx; if (s && s.goals) f.lastgoals = s.goals; if (s && s.assists) f.lastassist = s.assists;
       if (past.length && all[i] && !all[i].nights) f.debut = true;
+      // רצפים מהרישום בלבד: ערבים רצופים שבהם השתתף. יובש מוזכר רק אצל מי שכבר כבש בעבר, כדי לא לעקוץ שחקן הגנתי
+      var mine = past.filter(function (e) { return e.teams.some(function (q) { return q.pids.indexOf(i) >= 0; }); }), run = 0, dry = 0;
+      for (var a = 0; a < mine.length && ((mine[a].stats[i] || {}).goals || 0) > 0; a++) run++;
+      for (var b = 0; b < mine.length && !((mine[b].stats[i] || {}).goals || 0); b++) dry++;
+      if (run >= 3) f.streak = run; if (dry >= 3 && dry < mine.length && all[i] && all[i].goals >= 3) f.drought = dry;
+      if (last && lastMvp.indexOf(i) >= 0) f.mvp = true;
+      if (all[i] && all[i].trends && all[i].trends.goals === 'up' && !f.streak) f.improved = true;
     }); });
     return o;
   }
@@ -48,7 +56,7 @@
       var R = {}; ev.teams.forEach(function (t) { t.pids.forEach(function (i) { R[i] = (ev.ratingSnapshot || {})[i] || db.official[i] || {}; }); });
       var dr = ev.draw || {}; return G('./preview.js', 'PreMatchPreview').build({ ev: ev, players: db.players, ratings: R, strength: dr.strength || ev.teams.map(function () { return 0; }), gap: dr.gap || 0, draw: dr.changed || (dr.meta && dr.meta.manual) ? null : dr, facts: facts(api, db, ev), past: playedBefore(db, ev), pairs: pairsOf(api, db), level: level, seed: seed, usage: use });
     }
-    return G('./summary.js', 'Summary').article(db, ev.id, { seed: seed, level: level, usage: use, claims: claimsFor(api, ev), pairs: pairsOf(api, db) });
+    return G('./summary.js', 'Summary').article(db, ev.id, { seed: seed, level: level, usage: use, claims: claimsFor(api, ev), pairs: pairsOf(api, db), awards: api.awardsOf ? api.awardsOf(db, ev) : null });
   }
   function log(rec, api, action, detail) { rec.history.push({ at: api.now(), action: action, v: rec.version, detail: detail || null }); if (rec.history.length > 60) rec.history.shift(); }
   function see(rec, picks) { picks.forEach(function (p) { var i = rec.seen.indexOf(p); if (i >= 0) rec.seen.splice(i, 1); rec.seen.push(p); }); if (rec.seen.length > KEEP_SEEN) rec.seen = rec.seen.slice(-KEEP_SEEN); }

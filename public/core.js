@@ -58,7 +58,7 @@
   function Skl() { return dep('./skills.js', 'Skills'); }
   function Awd() { return dep('./awards.js', 'Awards'); }
   function News() { return dep('./news.js', 'News'); }
-  function napi() { return { now: now, nowMs: nowMs, ilToUtc: ilToUtc, lineupKey: lineupKey, computeStats: computeStats, seasonView: seasonView, perfOf: perfOf, tally: tally }; }
+  function napi() { return { now: now, nowMs: nowMs, ilToUtc: ilToUtc, lineupKey: lineupKey, computeStats: computeStats, seasonView: seasonView, perfOf: perfOf, tally: tally, awardsOf: awardsOf }; }
   function snap(o) { var r = {}; MKEYS.forEach(function (k) { r[k] = o && o[k] != null ? o[k] : null; }); return r; }
   function effOf(o) { var g = o.general, r = {}; MKEYS.forEach(function (k) { var f = FALLBACK[k]; r[k] = o[k] != null ? o[k] : (f && o[f] != null ? o[f] : g); }); return r; } // מדד לא ידוע מקבל את הרמה הכללית לצורך חישוב
   function effRatings(db) { var R = {}; Object.keys(db.official).forEach(function (id) { R[id] = effOf(db.official[id]); }); return R; }
