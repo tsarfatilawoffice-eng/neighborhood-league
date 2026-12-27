@@ -343,7 +343,7 @@
   }
   function learningAdmin(db) {
     var L = learnOf(db), est = {}; db.players.forEach(function (p) { var o = db.official[p.id]; if (o) { var e = MKEYS.filter(function (k) { return o[k] == null; }); if (e.length) est[p.id] = e; } });
-    return { version: L.version, on: learnOn(db), unit: L.unit, measuredGames: L.measuredGames, players: L.players, recommendations: L.recommendations, missing: missingRatings(db), estimated: est, params: L.params, weights: L.weights, maxShift: Skl().P.MAX_ENGINE_SHIFT };
+    return { version: L.version, on: learnOn(db), unit: L.unit, measuredGames: L.measuredGames, players: L.players, recommendations: L.recommendations, missing: missingRatings(db), estimated: est, params: L.params, weights: L.weights, maxShift: Skl().P.MAX_ENGINE_SHIFT, draw: drawRatings(db) };
   }
   // אישור או דחייה של המלצות. הדירוג הרשמי משתנה רק כאן, בחצי כוכב, ורק להמלצה שעדיין בתוקף לפי הנתונים העדכניים
   function decideLearning(db, items) {

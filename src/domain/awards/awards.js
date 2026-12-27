@@ -22,6 +22,7 @@
   var P = { FULL: 50, MIN: 35, MIN_VOTERS: 3, PRIOR_NIGHTS: 3, IMPROVE_MIN: 1, SURPRISE_MIN: 0.3, SEASON_MIN_NIGHTS: 3, SEASON_SHARE: 0.4, DUO_NIGHTS: 4, IMPROVE_NIGHTS: 6 };
 
   function sum(a) { return a.reduce(function (s, x) { return s + x; }, 0); }
+  function cnt(n, one, many) { return n === 1 ? one : n + ' ' + many; }
   function r1(x) { return Math.round(x * 10) / 10; }
   function r2(x) { return Math.round(x * 100) / 100; }
   function max(a) { return a.length ? Math.max.apply(0, a) : 0; }
@@ -69,7 +70,7 @@
       if (ex.length) C.expected = sum(ex) / ex.length;
       // קבוצתיות: בישולים מתוך שערי הקבוצה, והערכות קבוצתיות של הערב
       var tp = []; if (t.goals > 0) tp.push(Math.min(1, r.a / t.goals * 2)); if (tw[r.pid]) tp.push(sum(tw[r.pid]) / tw[r.pid].length / 5);
-      if (tp.length) { C.teamwork = sum(tp) / tp.length; why.teamwork = r.a + ' בישולים' + (tw[r.pid] ? ', הערכת קבוצתיות ' + r1(sum(tw[r.pid]) / tw[r.pid].length) : ''); }
+      if (tp.length) { C.teamwork = sum(tp) / tp.length; why.teamwork = cnt(r.a, 'בישול אחד', 'בישולים') + (tw[r.pid] ? ', הערכת קבוצתיות ' + r1(sum(tw[r.pid]) / tw[r.pid].length) : ''); }
       if (votesOk && maxV > 0) { C.votes = (vc[r.pid] || 0) / maxV; why.votes = (vc[r.pid] || 0) + ' קולות'; }
       if (adm[r.pid] != null) { C.admin = adm[r.pid] / 5; why.admin = 'הערכת מנהל ' + adm[r.pid]; }
       var mw = 0, sc = 0; Object.keys(W).forEach(function (k) { if (C[k] != null) { mw += W[k]; sc += W[k] * C[k]; } });
@@ -97,7 +98,7 @@
     var db = tops(duos, function (d) { return d.v; }, 2); if (db) A.duo = { pairs: db.winners.map(function (d) { return [d.a, d.b]; }), winners: [].concat.apply([], db.winners.map(function (d) { return [d.a, d.b]; })), value: db.value, why: db.value + ' מעורבויות בשערים יחד' };
     // הפתעה: תפוקה גבוהה ביחס לדירוג, רק למי שמדורג בחצי התחתון של המשתתפים
     var rated = rows.filter(function (r) { return r.rating != null; }), rv = rated.map(function (r) { return r.rating; }), sp = rated.filter(function (r) { return pct(rv, r.rating) <= 0.5 && r.g + r.a > 0; }).map(function (r) { return { pid: r.pid, d: pct(outVals, r.g + 0.7 * r.a) - pct(rv, r.rating) }; }), sb = tops(sp, function (x) { return x.d; }, P.SURPRISE_MIN);
-    if (sb) A.surprise = { winners: sb.winners.map(pidOf), why: 'תפוקה גבוהה בהרבה ממקומו בדירוג המשתתפים' };
+    if (sb) A.surprise = { winners: sb.winners.map(pidOf), why: 'תפוקה גבוהה בהרבה מהצפוי ממנו בערב הזה' };
     A.team = teamOf(tInfo, inp.expectedShare, allGames);
     Object.keys(A).forEach(function (k) { A[k].title = TITLE[k]; });
     return { version: VERSION, status: inp.votesClosed ? 'final' : 'preliminary', voters: voters.length, votesCounted: votesOk, awards: A, table: rows.map(function (r) { return { pid: r.pid, team: r.team, score: r.score, measured: r.measured, defensive: r.def, components: r.components }; }).sort(function (a, b) { return (b.score || 0) - (a.score || 0); }), weights: W };
@@ -131,19 +132,19 @@
     });
     var need = Math.max(P.SEASON_MIN_NIGHTS, Math.ceil(n * P.SEASON_SHARE)), all = Object.keys(S).map(function (k) { return S[k]; }), elig = all.filter(function (p) { return p.nights >= need; });
     var T = {}, title = function (key, label, rows, val, fmt, minV) { var b = tops(rows, val, minV); T[key] = b ? { title: label, winners: b.winners.map(function (r) { return r.pid || [r.a, r.b]; }), value: fmt ? fmt(b.value, b.winners[0]) : b.value } : { title: label, winners: [], none: true, why: n ? 'אין עדיין מדגם מספיק (נדרשים ' + need + ' ערבים לפחות)' : 'אין ערבים בתקופה' }; };
-    title('seasonPlayer', 'שחקן העונה', elig.filter(function (p) { return p.mvpN >= need; }), function (p) { return p.mvp * 1000 + p.mvpScore / p.mvpN; }, function (v, p) { return p.mvp + ' זכיות בשחקן המחזור, ציון ממוצע ' + r1(p.mvpScore / p.mvpN); });
+    title('seasonPlayer', 'שחקן העונה', elig.filter(function (p) { return p.mvpN >= need; }), function (p) { return p.mvp * 1000 + p.mvpScore / p.mvpN; }, function (v, p) { return cnt(p.mvp, 'זכייה אחת', 'זכיות') + ' בשחקן המחזור, ציון ממוצע ' + r1(p.mvpScore / p.mvpN); });
     title('goldenBoot', 'נעל הזהב', elig, function (p) { return p.goals; }, function (v) { return v + ' שערים'; });
     title('assistKing', 'מלך הבישולים', elig, function (p) { return p.assists; }, function (v) { return v + ' בישולים'; });
-    title('ironWall', 'חומת הברזל', elig, function (p) { return p.defense * 1000 + p.act; }, function (v, p) { return p.defense + ' זכיות במצטיין ההגנה' + (p.act ? ', ' + p.act + ' פעולות הגנה' : ''); }, 999);
-    title('teamPlayer', 'השחקן הקבוצתי של העונה', elig, function (p) { return p.teamPlayer; }, function (v) { return v + ' זכיות בשחקן הקבוצתי'; });
+    title('ironWall', 'חומת הברזל', elig, function (p) { return p.defense * 1000 + p.act; }, function (v, p) { return cnt(p.defense, 'זכייה אחת', 'זכיות') + ' במצטיין ההגנה' + (p.act ? ', ' + p.act + ' פעולות הגנה' : ''); }, 999);
+    title('teamPlayer', 'השחקן הקבוצתי של העונה', elig, function (p) { return p.teamPlayer; }, function (v) { return cnt(v, 'זכייה אחת', 'זכיות') + ' בשחקן הקבוצתי'; });
     title('improved', 'השחקן המשתפר ביותר', all.filter(function (p) { return p.nights >= P.IMPROVE_NIGHTS; }).map(function (p) { var h = Math.floor(p.series.length / 2), a = sum(p.series.slice(0, h)) / h, b = sum(p.series.slice(h)) / (p.series.length - h); return { pid: p.pid, d: b - a }; }), function (x) { return x.d; }, function (v) { return '+' + r1(v) + ' לערב בין חצי התקופה הראשון לשני'; }, 0.5);
     title('winsKing', 'מלך הניצחונות', elig, function (p) { return p.wins; }, function (v) { return v + ' ניצחונות'; });
     title('duo', 'צמד העונה', Object.keys(pairs).map(function (k) { return pairs[k]; }).filter(function (q) { return q.nights >= P.DUO_NIGHTS; }), function (q) { return q.wins / q.nights; }, function (v, q) { return r1(v) + ' ניצחונות לערב ב-' + q.nights + ' ערבים יחד'; });
-    var rec = function (kind, label) { var b = tops(recs.filter(function (r) { return r.kind === kind; }), function (r) { return r.value; }); return b ? { title: label, value: b.value, holders: b.winners.map(function (r) { return { pid: r.pid || null, color: r.color || null, date: r.date }; }) } : null; };
+    var rec = function (kind, label, minV) { var b = tops(recs.filter(function (r) { return r.kind === kind; }), function (r) { return r.value; }, minV); return b ? { title: label, value: b.value, holders: b.winners.map(function (r) { return { pid: r.pid || null, color: r.color || null, date: r.date }; }) } : null; };
     var streak = tops(all, function (p) { return p.bestStreak; }, 1);
     return { version: VERSION, season: inp.season == null ? null : inp.season, evenings: n, minNights: need, titles: T,
       mvpTable: all.filter(function (p) { return p.mvp > 0; }).sort(function (a, b) { return b.mvp - a.mvp; }).map(function (p) { return { pid: p.pid, count: p.mvp }; }),
-      records: [rec('goals', 'הכי הרבה שערים בערב אחד'), rec('assists', 'הכי הרבה בישולים בערב אחד'), rec('teamWins', 'הכי הרבה ניצחונות לקבוצה בערב אחד'), streak ? { title: 'רצף הערבים הארוך ביותר עם שער', value: streak.value, holders: streak.winners.map(function (p) { return { pid: p.pid }; }) } : null].filter(Boolean) };
+      records: [rec('goals', 'הכי הרבה שערים בערב אחד', 1), rec('assists', 'הכי הרבה בישולים בערב אחד', 1), rec('teamWins', 'הכי הרבה ניצחונות לקבוצה בערב אחד', 1), streak ? { title: 'רצף הערבים הארוך ביותר עם שער', value: streak.value, holders: streak.winners.map(function (p) { return { pid: p.pid }; }) } : null].filter(Boolean) };
   }
   return { VERSION: VERSION, W: W, WLABEL: WLABEL, TITLE: TITLE, P: P, evening: evening, hall: hall, teamOf: teamOf };
 });
