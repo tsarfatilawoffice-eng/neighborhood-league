@@ -7,8 +7,8 @@
   var FALLBACK = { technique: 'control', teamwork: 'passing' }; // אומדן זהיר למדד חסר: המדד הקרוב ביותר שכן דורג, ואחריו הרמה הכללית
   var MKEYS = METRICS.map(function (m) { return m[0]; });
   var COLORS = [
-    { name: 'אדומים', hex: '#EF4444', dot: '🔴' }, { name: 'כחולים', hex: '#3B82F6', dot: '🔵' },
-    { name: 'ירוקים', hex: '#22C55E', dot: '🟢' }, { name: 'צהובים', hex: '#EAB308', dot: '🟡' },
+    { name: 'צהובים', hex: '#EAB308', dot: '🟡' }, { name: 'אדומים', hex: '#EF4444', dot: '🔴' },
+    { name: 'ירוקים', hex: '#22C55E', dot: '🟢' }, { name: 'כחולים', hex: '#3B82F6', dot: '🔵' },
     { name: 'לבנים', hex: '#E5E7EB', dot: '⚪' }, { name: 'כתומים', hex: '#F97316', dot: '🟠' }];
   var SEED_TS = '2026-12-15T00:00:00.000Z';
   var SEED_EVENING = 'e-20261215';
@@ -455,7 +455,7 @@
     var pick = pool[Math.floor(rng() * pool.length)];
     return { teams: shuffle(pick.teams, rng), violations: evalTeams(R, pick.teams, X).viol, conflicts: globalConflict(R, ids, k) };
   }
-  // שתיים עד שלוש קבוצות: אדומים, כחולים, ירוקים בלבד (בסדר אקראי, בלתי תלוי בהרכבים). מארבע ומעלה מתווספים הצבעים הנוספים
+  // שתיים עד שלוש קבוצות: צהובים, אדומים, ירוקים בלבד (בסדר אקראי, בלתי תלוי בהרכבים). מארבע ומעלה מתווספים הצבעים הנוספים
   function drawColors(k, rng) { var g = rng || Math.random; return shuffle(COLORS.slice(0, 3), g).concat(shuffle(COLORS.slice(3), g)).slice(0, k).map(function (c) { return c.name; }); }
 
   /* ---------- אימות קובץ גיבוי ---------- */
